@@ -69,6 +69,8 @@ export interface RouteDraft {
   // Explicit return sequence in travel order; absent means reverse the outbound route.
   returnStopIds?: string[]
   returnStopPlatforms?: (number | null)[]
+  // Independent return detours, indexed in return travel order.
+  returnLegs?: ViaPoint[][]
   category?: RouteCategory
   sector?: number
   routeColor?: string

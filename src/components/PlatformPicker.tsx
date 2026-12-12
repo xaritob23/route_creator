@@ -28,9 +28,14 @@ export function PlatformPicker({
   const options = useMemo(() => platformsAt(request.stopId), [request.stopId])
   const [stopId, setStopId] = useState(request.stopId)
   const [forward, setForward] = useState<number | null>(index == null ? null : request.returnOnly ? (draft.returnStopPlatforms?.[index] ?? null) : (draft.platforms?.[index] ?? null))
-  const [backward, setBackward] = useState<number | null>(
-    index == null ? null : (draft.returnPlatforms?.[index] ?? null)
-  )
+  const [backward, setBackward] = useState<number | null>(() => {
+    if (index == null) return null
+    const returnIds = draft.returnStopIds ?? [...draft.stopIds].reverse()
+    const returnIndex = returnIds.indexOf(request.stopId)
+    return draft.returnStopPlatforms && returnIndex >= 0
+      ? draft.returnStopPlatforms[returnIndex] ?? null
+      : draft.returnPlatforms?.[index] ?? null
+  })
   const [tab, setTab] = useState<'forward' | 'backward'>('forward')
   const selected = tab === 'forward' ? forward : backward
   const sameStop = options

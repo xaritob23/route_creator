@@ -28,6 +28,14 @@ export function routeCustomStops(draft: RouteDraft): CustomStop[] {
   return stops
 }
 
+export function returnDraft(draft: RouteDraft) {
+  return engine.returnDraft(draft, routeCustomStops(draft))
+}
+
+export function changeReturnStops(draft: RouteDraft, ids: string[]) {
+  return engine.changeReturnStops(draft, ids, routeCustomStops(draft))
+}
+
 export function computeGeometry(draft: RouteDraft, reverse = false) {
   return engine.computeGeometry(draft, reverse, routeCustomStops(draft))
 }
