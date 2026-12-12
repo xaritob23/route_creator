@@ -171,3 +171,30 @@ test('explicit return platform is applied independently of the outbound platform
   assert.equal(g.error, undefined)
   assert.equal(g.platforms[0], choices[0].node)
 })
+
+test('catalog exposes individual deletion and clear-all controls', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const React = await import('react')
+  const { Catalog } = await server.ssrLoadModule('/src/components/SidebarPanel.tsx')
+  const route = makeRoute(bus, 0)
+  assert.ok(route)
+  const noOp = () => {}
+  const markup = renderToStaticMarkup(React.createElement(Catalog, {
+    routes: [route], customStops: [], center: { x: 0, y: 0 },
+    onArea: noOp, onSelect: noOp, onCreate: noOp, onStop: noOp,
+    onHelp: noOp, onToggle: noOp, onEdit: noOp, onRemove: noOp, onClear: noOp,
+  }))
+  assert.match(markup, /Очистить все/)
+  assert.match(markup, /Удалить маршрут № 1/)
+})
+
+test('return geometry previews an independently added stop in travel order', () => {
+  const [a, b, c] = bus.stopIds
+  const data = { ...bus, stopIds: [a, c], returnStopIds: [c, b, a] }
+  const forward = computeGeometry(data)
+  const backward = computeGeometry(data, true)
+  assert.equal(backward.error, undefined)
+  assert.deepEqual(forward.stopIds, [a, c])
+  assert.deepEqual(backward.stopIds, [c, b, a])
+  assert.ok(backward.points.length > 1)
+})

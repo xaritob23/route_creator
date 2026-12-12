@@ -507,3 +507,7 @@
 .city-manager a { text-decoration: underline; }
 .data-settings { flex: 0 1 auto; min-height: 0; max-height: min(65dvh, 600px); overflow-y: auto; }
 @media (max-width: 740px) { .data-settings { max-height: 32dvh; } }
+.direction-preview { display: flex; align-items: center; gap: 6px; margin: 14px 0 8px; font-size: 13px; color: #676b73; }
+.direction-preview button { border: 1px solid #d9dde2; border-radius: 8px; padding: 6px 10px; color: #333; }
+.direction-preview button[aria-pressed="true"] { background: #222a34; border-color: #222a34; color: #fff; }
+.clear-routes { color: #c83f3f; white-space: nowrap; }

@@ -76,8 +76,9 @@ export const RouteLayer = memo(function RouteLayer({
       ctx.lineWidth = 1.8 / z
       ctx.stroke()
     }
-    if (draft && geometry) line(geometry, routeAppearance(draft).color, true)
-    else
+    if (draft) {
+      if (geometry) line(geometry, routeAppearance(draft).color, true)
+    } else
       for (const r of routes) {
         if (!r.data.visible || (route && r !== route)) continue
         const color = routeAppearance(r.data).color

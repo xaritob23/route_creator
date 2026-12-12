@@ -91,6 +91,7 @@ export function App() {
   const [platformPreview, setPlatformPreview] = useState<Platform>()
   const [stopForm, setStopForm] = useState<CustomStopForm>()
   const [routingBusy, setRoutingBusy] = useState(false)
+  const [previewReturn, setPreviewReturn] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [layers, setLayers] = useState<Layers>({ stops: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
@@ -135,6 +136,15 @@ export function App() {
     () => draft && computeGeometry(draft),
     [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, customStops]
   )
+
+  const returnGeometry = useMemo(
+    () => draft?.direction === 'bidirectional' && draft.stopIds.length >= 2 && (draft.returnStopIds?.length ?? draft.stopIds.length) >= 2
+      ? computeGeometry(draft, true)
+      : undefined,
+    [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, customStops]
+  )
+  const showingReturn = !!draft && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
+  const mapGeometry = showingReturn ? returnGeometry : geometry
 
   const message = useCallback((text: string, undo?: () => void) => setToast({ text, undo }), [])
   useLayoutEffect(() => {
@@ -261,6 +271,7 @@ export function App() {
   }, [editor, collapsed, undo, help, back, cancel, platformRequest, !!stopForm])
 
   function create(from?: string) {
+    setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
     setEditor({
@@ -278,6 +289,7 @@ export function App() {
   }
 
   function edit(r: TransitRoute) {
+    setPreviewReturn(false)
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
     setCollapsed(false)
@@ -507,8 +519,24 @@ export function App() {
 
   function remove(r: TransitRoute) {
     back()
-    setRoutes((list) => list.filter((item) => item !== r))
-    message(`Маршрут № ${r.data.number} удалён`, () => setRoutes((list) => [r, ...list]))
+    setRoutes((list) => list.filter((item) => item.data.id !== r.data.id))
+    message(`Маршрут № ${r.data.number} удалён`, () => setRoutes((list) => list.some((item) => item.data.id === r.data.id) ? list : [r, ...list]))
+  }
+
+  function clearRoutes() {
+    if (!routes.length || !window.confirm(`Удалить все маршруты (${routes.length}) на этой карте? Свои остановки сохранятся.`)) return
+    const removed = routes
+    back()
+    setRoutes([])
+    message('Все маршруты удалены', () => setRoutes((current) => [
+      ...removed.filter((r) => !current.some((item) => item.data.id === r.data.id)), ...current,
+    ]))
+  }
+
+  function switchPreview(reverse: boolean) {
+    setPreviewReturn(reverse)
+    const next = reverse ? returnGeometry : geometry
+    if (next && !next.error && next.points.length > 1) camera.fit(next.points, true)
   }
 
   function toggleVisibility(id: string) {
@@ -540,7 +568,7 @@ export function App() {
 
   function reset() {
     setFollowing(false)
-    if (geometry?.points.length) camera.fit(geometry.points, true)
+    if (mapGeometry?.points.length) camera.fit(mapGeometry.points, true)
     else if (!draft && route) showRoute(route)
     else camera.reset()
   }
@@ -590,6 +618,8 @@ export function App() {
     showRoute,
     edit,
     remove,
+    clearRoutes,
+    switchPreview,
     toggleVisibility,
     chooseVehicle,
     create: () => create(),
@@ -690,6 +720,9 @@ export function App() {
               draft={draft}
               center={settledMiddle}
               geometry={geometry}
+              returnGeometry={returnGeometry}
+              previewReturn={showingReturn}
+              onPreviewDirection={actions.switchPreview}
               onUpdate={actions.update}
               onSave={actions.launch}
               onUndo={undo}
@@ -738,6 +771,8 @@ export function App() {
               onCreate={actions.create}
               onStop={actions.searchStop}
               onToggle={actions.toggleVisibility}
+              onRemove={actions.remove}
+              onClear={actions.clearRoutes}
               onArea={actions.area}
             />
           )}
@@ -814,14 +849,18 @@ export function App() {
             : undefined
         }
         draft={draft}
-        geometry={geometry}
+        geometry={mapGeometry}
+        readOnlyPreview={showingReturn}
         onMove={(c) => {
           setFollowing(false)
           camera.move(c)
         }}
         onSelectRoute={showRoute}
         onVehicle={(id) => chooseVehicle(routes.flatMap((r) => vehiclesAt(r, clock.now())).find((v) => v.id === id))}
-        onStop={chooseStop}
+        onStop={(id) => {
+          if (showingReturn) message('Это предпросмотр. Добавляйте остановки в списке обратного рейса.')
+          else chooseStop(id)
+        }}
         message={message}
         onBlank={() => {
           if (!editor && (route || stop)) back()

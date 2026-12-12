@@ -46,6 +46,7 @@ interface Props {
   location?: Point
   draft?: RouteDraft
   geometry?: Geometry
+  readOnlyPreview?: boolean
   stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
   onMove: (p: Camera) => void
   onStop: (id: string) => void
@@ -149,6 +150,7 @@ export function TransitMap(props: Props) {
     customStops,
     stopPlacement,
   } = props
+  const readOnlyPreview = !!props.readOnlyPreview
   const tram = draft && draft.type === 'tram'
   const placing = !!stopPlacement?.onPlace
   const onStopRef = useRef(props.onStop)
@@ -268,7 +270,7 @@ export function TransitMap(props: Props) {
         .find((c) => distance(p, toScreen(v, c)) <= 22)
       if (vehicle) info.vehicle = vehicle.id
     }
-    if (geometry && !info.change && !info.vehicle && (!info.stop || !highlighted.has(info.stop))) {
+    if (!readOnlyPreview && geometry && !info.change && !info.vehicle && (!info.stop || !highlighted.has(info.stop))) {
       const hit = hitRoute(geometry, toMap(v, p), (e.pointerType === 'touch' ? 18 : 12) / v.zoom)
       if (hit) info.change = { leg: hit.leg, index: hit.index, existing: false }
     }
@@ -295,7 +297,7 @@ export function TransitMap(props: Props) {
       const data = resolveVehicle(vehicle)?.route.data
       if (data) return setTip({ at: p, label: `${TRANSPORT_META[data.type].label} № ${data.number}` })
     }
-    if (geometry) {
+    if (!readOnlyPreview && geometry) {
       const hit = hitRoute(geometry, toMap(v, p), 12 / v.zoom)
       if (hit) return setTip({ at: p, label: 'Потяните линию на другую улицу', ghost: toScreen(v, hit.point) })
     }
@@ -379,7 +381,7 @@ export function TransitMap(props: Props) {
     else props.onBlank()
   }
 
-  const viaPoints = preview?.legs || draft?.legs
+  const viaPoints = readOnlyPreview ? undefined : preview?.legs || draft?.legs
   const selectedPlacement = stopPlacement?.snapped && toScreen(v, stopPlacement.snapped)
   const clickedPlacement = stopPlacement?.clicked && toScreen(v, stopPlacement.clicked)
   const tooltip = drag
@@ -404,7 +406,7 @@ export function TransitMap(props: Props) {
         e.preventDefault()
         if (stopPlacement) return
         const via = targetInfo(e.target).change
-        if (draft && via) props.onEditLegs(modifyVia(draft, via))
+        if (draft && via && !readOnlyPreview) props.onEditLegs(modifyVia(draft, via))
       }}
       onDoubleClick={(e) => {
         if (stopPlacement || draft || targetInfo(e.target).stop || targetInfo(e.target).vehicle) return
