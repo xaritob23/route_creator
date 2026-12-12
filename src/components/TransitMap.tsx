@@ -47,6 +47,7 @@ interface Props {
   draft?: RouteDraft
   geometry?: Geometry
   readOnlyPreview?: boolean
+  lowPower?: boolean
   stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
   onMove: (p: Camera) => void
   onStop: (id: string) => void
@@ -151,12 +152,13 @@ export function TransitMap(props: Props) {
     stopPlacement,
   } = props
   const readOnlyPreview = !!props.readOnlyPreview
+  const lowPower = !!props.lowPower
   const tram = draft && draft.type === 'tram'
   const placing = !!stopPlacement?.onPlace
   const onStopRef = useRef(props.onStop)
   onStopRef.current = props.onStop
   const pickStop = useCallback((id: string) => onStopRef.current(id), [])
-  const { base, canvas, transform } = useMapBuffer(v, layers.rails, stopPlacement?.tram ?? !!tram)
+  const { base, canvas, transform } = useMapBuffer(v, layers.rails, stopPlacement?.tram ?? !!tram, lowPower)
   const resolveVehicle = (id?: string) =>
     id ? routes.flatMap((r) => vehiclesAt(r, clock.now())).find((c) => c.id === id) : undefined
   const [tip, setTip] = useState<Tip | null>(null)
@@ -415,7 +417,7 @@ export function TransitMap(props: Props) {
     >
       <div className="map-buffer" style={{ transform, width: base.width, height: base.height }}>
         <canvas aria-hidden="true" ref={canvas} />
-        <MapLabels view={base} layers={layers} markers={markers} />
+        <MapLabels view={base} layers={layers} markers={markers} lowPower={lowPower} />
       </div>
       <div
         className="vector-buffer"

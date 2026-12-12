@@ -10,7 +10,7 @@ function buffered(v: View): View {
 
 type Request = { view: View; rails: boolean; tram: boolean; pixelRatio: number }
 
-export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
+export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower = false) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [base, setBase] = useState(() => buffered(view))
   const ready = useRef(false),
@@ -18,8 +18,9 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
     pending = useRef<Request | undefined>(undefined)
   const worker = useRef<Worker | undefined>(undefined)
   const fallback = useRef<ReturnType<typeof createMapPainter> | undefined>(undefined)
-  const latest = useRef({ view, rails, tram })
-  latest.current = { view, rails, tram }
+  const pixelRatio = lowPower ? 1 : window.devicePixelRatio
+  const latest = useRef({ view, rails, tram, pixelRatio })
+  latest.current = { view, rails, tram, pixelRatio }
 
   const flush = useRef(() => {})
   flush.current = () => {
@@ -39,7 +40,7 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
     let disposed = false
     const initialise = setTimeout(() => {
       const initial = latest.current
-      pending.current = { ...initial, view: buffered(initial.view), pixelRatio: window.devicePixelRatio }
+      pending.current = { ...initial, view: buffered(initial.view) }
       function useFallback() {
         if (disposed) return
         worker.current?.terminate()
@@ -47,7 +48,7 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
         ready.current = true
         busy.current = false
         const request = latest.current
-        pending.current = { ...request, view: buffered(request.view), pixelRatio: window.devicePixelRatio }
+        pending.current = { ...request, view: buffered(request.view) }
         flush.current()
       }
       if (!('OffscreenCanvas' in window) || !('Worker' in window)) return useFallback()
@@ -97,7 +98,7 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
   const style = useRef('')
   const last = useRef(0)
   useEffect(() => {
-    const key = `${rails}:${tram}:${window.devicePixelRatio}`
+    const key = `${rails}:${tram}:${pixelRatio}`
     const changed = style.current !== key
     const outside = Math.abs(dx) > marginX * 0.6 || Math.abs(dy) > marginY * 0.6
     if (!changed && !outside && ratio > 0.98 && ratio < 1.02) return
@@ -106,11 +107,11 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean) {
     const timer = setTimeout(() => {
       style.current = key
       last.current = performance.now()
-      pending.current = { view: buffered(view), rails, tram, pixelRatio: window.devicePixelRatio }
+      pending.current = { view: buffered(view), rails, tram, pixelRatio }
       flush.current()
     }, delay)
     return () => clearTimeout(timer)
-  }, [view, rails, tram, ratio, dx, dy, marginX, marginY])
+  }, [view, rails, tram, ratio, dx, dy, marginX, marginY, pixelRatio])
 
   return { canvas, base, transform: `translate3d(${dx - marginX}px,${dy - marginY}px,0) scale(${ratio})` }
 }

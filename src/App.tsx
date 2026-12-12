@@ -103,7 +103,7 @@ export function App() {
   const [toast, setToast] = useState<Toast>()
   const panel = useRef<HTMLElement>(null)
   const [sheetHeight, setSheetHeight] = useState(0)
-  const camera = useCamera(collapsed, sheetHeight)
+  const camera = useCamera(collapsed, sheetHeight, lowPower)
   const settledMiddle = useSettledValue(camera.middle)
   const { time, clock } = useSimulation(
     !!routes.length && !paused,
@@ -159,10 +159,10 @@ export function App() {
     return () => observer.disconnect()
   }, [camera.mobile])
   useEffect(() => {
-    if (!camera.mobile || !platformRequest || collapsed) return
+    if (lowPower || !camera.mobile || !platformRequest || collapsed) return
     const frame = requestAnimationFrame(() => camera.fit(platformsAt(platformRequest.stopId).slice(0, 12), true))
     return () => cancelAnimationFrame(frame)
-  }, [platformRequest?.stopId, camera.mobile, sheetHeight, collapsed])
+  }, [platformRequest?.stopId, camera.mobile, sheetHeight, collapsed, lowPower])
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(undefined), toast.undo ? 6000 : 3200)
@@ -179,7 +179,7 @@ export function App() {
   }, [routes, message])
 
   function update(change: Partial<RouteDraft>, undoable = false) {
-    if (change.type === 'tram' && draft?.type !== 'tram' && !draft?.stopIds.length) {
+    if (!lowPower && change.type === 'tram' && draft?.type !== 'tram' && !draft?.stopIds.length) {
       const { middle, frame, view } = camera
       const stops = [...TRANSIT_STOPS, ...customStops].filter((s) => s.hasTram)
       const within = stops.filter(
@@ -294,7 +294,7 @@ export function App() {
     setFollowing(false)
     setCollapsed(false)
     setEditor({ id, draft, undo: [] })
-    camera.fit(r.forward.geometry.points, true)
+    if (!lowPower) camera.fit(r.forward.geometry.points, true)
   }
 
   function chooseStop(id: string, fromSearch = false) {
@@ -483,15 +483,15 @@ export function App() {
       if (replacement && replacement.id !== next[next.length - 1]) next.push(replacement.id)
     }
     update(changeStops(draft, next), true)
-    camera.fit(next.map(getStop))
+    if (!lowPower) camera.fit(next.map(getStop))
   }
 
-  function showRoute(r: TransitRoute) {
+  function showRoute(r: TransitRoute, fit = true) {
     setFollowing(false)
     setCollapsed(false)
     if (!r.data.visible) toggleVisibility(r.data.id)
     setSelection({ routeId: r.data.id })
-    camera.fit([...r.forward.geometry.points, ...(r.backward?.geometry.points || [])])
+    if (fit) camera.fit([...r.forward.geometry.points, ...(r.backward?.geometry.points || [])])
   }
 
   function chooseVehicle(v?: Vehicle) {
@@ -511,7 +511,7 @@ export function App() {
     if (!created) return message('Не удалось связать остановки. Проверьте платформы в обоих направлениях.')
     setRoutes((list) => [created, ...list.filter((r) => r.data.id !== created.data.id)])
     setEditor(undefined)
-    showRoute(created)
+    showRoute(created, !lowPower)
     message(
       paused ? 'Маршрут сохранён. Движение на паузе.' : `Маршрут № ${number} ${editor?.id ? 'обновлён' : 'запущен'}`
     )
@@ -536,7 +536,7 @@ export function App() {
   function switchPreview(reverse: boolean) {
     setPreviewReturn(reverse)
     const next = reverse ? returnGeometry : geometry
-    if (next && !next.error && next.points.length > 1) camera.fit(next.points, true)
+    if (!lowPower && next && !next.error && next.points.length > 1) camera.fit(next.points, true)
   }
 
   function toggleVisibility(id: string) {
@@ -641,7 +641,8 @@ export function App() {
       const id = draft.stopIds[index]
       setPlatformRequest({ stopId: id, index })
       setPlatformPreview(undefined)
-      camera.fit(platformsAt(id).slice(0, 12), true)
+      if (lowPower) camera.focus(getStop(id), camera.view.zoom)
+      else camera.fit(platformsAt(id).slice(0, 12), true)
     },
     focusReturnStop: (index: number) => {
       if (!draft) return
@@ -653,7 +654,8 @@ export function App() {
       const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
       setPlatformRequest({ stopId: ids[index], index, returnOnly: true })
       setPlatformPreview(undefined)
-      camera.fit(platformsAt(ids[index]).slice(0, 12), true)
+      if (lowPower) camera.focus(getStop(ids[index]), camera.view.zoom)
+      else camera.fit(platformsAt(ids[index]).slice(0, 12), true)
     },
     cancelPlatforms: () => {
       setPlatformRequest(undefined)
@@ -684,7 +686,7 @@ export function App() {
           {!draft && !route && !stop && !stopForm && (
             <div className="data-settings"><CityManager /><details>
               <summary>Данные и производительность</summary>
-              <label><input type="checkbox" checked={lowPower} onChange={(e) => { setLowPower(e.target.checked); localStorage.setItem('transit-low-power', e.target.checked ? '1' : '0') }} /> Режим для слабого ПК (меньше кадров анимации)</label>
+              <label><input type="checkbox" checked={lowPower} onChange={(e) => { setLowPower(e.target.checked); localStorage.setItem('transit-low-power', e.target.checked ? '1' : '0') }} /> Режим для слабого ПК (без автоотдаления и плавных перелётов)</label>
               <div><button className="link-button" onClick={exportJson}>Сохранить JSON</button>{' · '}
               <label className="link-button">Загрузить JSON<input type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void importJson(file); e.target.value = '' }} /></label></div>
             </details></div>
@@ -851,6 +853,7 @@ export function App() {
         draft={draft}
         geometry={mapGeometry}
         readOnlyPreview={showingReturn}
+        lowPower={lowPower}
         onMove={(c) => {
           setFollowing(false)
           camera.move(c)

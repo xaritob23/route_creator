@@ -52,7 +52,7 @@ function home(s: Size, collapsed = false) {
   return center({ x: 65, y: mobile && !collapsed ? -330 : -145 }, zoom, s, collapsed)
 }
 
-export function useCamera(collapsed: boolean, sheetHeight = 0) {
+export function useCamera(collapsed: boolean, sheetHeight = 0, lowPower = false) {
   const [viewport, setViewport] = useState(size)
   const [camera, setCamera] = useState(() => home(viewport))
   const motion = useRef<number>(0)
@@ -84,7 +84,8 @@ export function useCamera(collapsed: boolean, sheetHeight = 0) {
   function fly(c: Camera, duration = 280) {
     stopMotion()
     const target = clampCamera(c, viewport)
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return move(target)
+    // Avoid a full camera and map update on every animation frame on slow PCs.
+    if (lowPower || matchMedia('(prefers-reduced-motion: reduce)').matches) return move(target)
     const start = performance.now()
     function frame(time: number) {
       const t = Math.max(0, Math.min((time - start) / duration, 1))
@@ -129,9 +130,13 @@ export function useCamera(collapsed: boolean, sheetHeight = 0) {
   const follow = useCallback(
     (p: Point) => {
       stopMotion()
-      setCamera((c) => center(p, c.zoom, viewport, collapsed, sheetHeight))
+      setCamera((c) => {
+        const next = center(p, c.zoom, viewport, collapsed, sheetHeight)
+        // Tiny follow updates are visually indistinguishable but redraw the map.
+        return lowPower && Math.hypot(next.x - c.x, next.y - c.y) * c.zoom < 2 ? c : next
+      })
     },
-    [collapsed, viewport, stopMotion, sheetHeight]
+    [collapsed, viewport, stopMotion, sheetHeight, lowPower]
   )
 
   function focus(p: Point, z: number = Math.max(camera.zoom, 0.55)) {
