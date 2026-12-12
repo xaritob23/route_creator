@@ -7,7 +7,7 @@ const paths = new WeakMap<Geometry, { key: string; path: Path2D }>()
 function pathFor(g: Geometry) {
   let entry = paths.get(g)
   if (!entry) {
-    const key = g.points.map((p, i) => `${i && i !== g.outside?.entryIndex ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('')
+    const key = g.points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('')
     entry = { key, path: new Path2D(key) }
     paths.set(g, entry)
   }
@@ -56,7 +56,6 @@ export const RouteLayer = memo(function RouteLayer({
       let next = step / 2
       ctx.beginPath()
       for (let i = 1; i < g.points.length; i++) {
-        if (i === g.outside?.entryIndex) continue
         const a = g.points[i - 1],
           b = g.points[i],
           d = Math.hypot(b.x - a.x, b.y - a.y)

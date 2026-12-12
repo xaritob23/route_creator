@@ -23,7 +23,7 @@ export class ItineraryDispatcher {
       while (car.ready <= time) {
         if (car.run) {
           const d = car.run.itinerary.definition
-          car.location = d.outside && !d.outside.entry ? `outside:${d.id}` : d.direction === 'loop' ? d.stopIds[0] : d.stopIds[d.stopIds.length - 1]
+          car.location = d.direction === 'loop' ? d.stopIds[0] : d.stopIds[d.stopIds.length - 1]
           car.run = undefined
         }
         const candidates = this.itineraries.filter(i => i.definition.stopIds[0] === car.location)

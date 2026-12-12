@@ -403,8 +403,6 @@ export function RoutePanel({
             )}
           </div>
         </div>
-        {r.compiledItineraries?.[Math.min(itineraryIndex, r.compiledItineraries.length - 1)]?.definition.outside && !vehicle && <p className="trip-description">За картой: {r.compiledItineraries[Math.min(itineraryIndex, r.compiledItineraries.length - 1)].definition.outside?.name || 'без названия'} · {r.compiledItineraries[Math.min(itineraryIndex, r.compiledItineraries.length - 1)].definition.outside?.minutes} мин</p>}
-        {data.externalSection && <p className="trip-description">За картой: {data.externalSection.name || (data.externalSection.kind === 'terminal' ? 'конечная' : 'выезд и возвращение')} · {data.externalSection.minutes} мин</p>}
         {(data.operator || data.description) && <div className="route-metadata">
           {data.operator && <p><strong>Предприятие:</strong> {data.operator}</p>}
           {data.description && <p>{data.description}</p>}

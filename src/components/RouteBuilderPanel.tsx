@@ -106,8 +106,6 @@ interface BuilderProps {
   onSelectItinerary?: (id: string) => void
   onItineraryFocus?: (index: number) => void
   onItineraryPlatforms?: (index: number) => void
-  outsidePicking?: 'exit' | 'entry'
-  onPickOutside?: (kind?: 'exit' | 'entry') => void
   onPreviewDirection: (reverse: boolean) => void
   canUndo: boolean
   onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void
@@ -140,8 +138,6 @@ export function RouteBuilderPanel({
   onSelectItinerary,
   onItineraryFocus,
   onItineraryPlatforms,
-  outsidePicking,
-  onPickOutside,
   onPreviewDirection,
   canUndo,
   onUpdate,
@@ -160,7 +156,6 @@ export function RouteBuilderPanel({
 }: BuilderProps) {
   const [query, setQuery] = useState('')
   const [returnQuery, setReturnQuery] = useState('')
-  const [entryQuery, setEntryQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [generator, setGenerator] = useState(false)
   const listEnd = useRef<HTMLDivElement>(null)
@@ -177,10 +172,9 @@ export function RouteBuilderPanel({
     geometry.length > 0 &&
     !isPlaceholderNumber(number) &&
     (draft.itineraries ? validItineraries(draft, draft.itineraries) : !draft.serviceSchedule || validSchedule(draft.serviceSchedule, direction === 'bidirectional')) &&
-    (!draft.externalSection || (direction === 'bidirectional' && Number.isFinite(draft.externalSection.minutes) && draft.externalSection.minutes > 0 && draft.externalSection.minutes <= 1440)) &&
     (direction !== 'loop' || n >= 3) &&
     (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
-      (!draft.returnStopIds || ((!!draft.externalSection || draft.returnStopIds[0] === stopIds[n - 1]) && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
+      (!draft.returnStopIds || ((draft.returnStopIds[0] === stopIds[n - 1]) && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
   const shownGeometry = previewReturn && returnGeometry ? returnGeometry : geometry
   const trip = schedule(shownGeometry, type)
   const move = (index: number, amount: number) => {
@@ -283,7 +277,7 @@ export function RouteBuilderPanel({
               <select
                 value={direction}
                 disabled={!!draft.itineraries}
-                onChange={(e) => { const nextDirection = e.target.value as Direction; onUpdate({ ...changeStops(draft, stopIds, nextDirection), ...(nextDirection !== 'bidirectional' ? { externalSection: undefined } : {}), ...(draft.serviceSchedule ? { serviceSchedule: { ...draft.serviceSchedule, trips: nextDirection === 'bidirectional' ? (draft.serviceSchedule.trips.some(t => t.direction === 'backward') ? draft.serviceSchedule.trips : [...draft.serviceSchedule.trips, newServiceTrip('backward', draft.category, draft.returnDescription)]) : (draft.serviceSchedule.trips.some(t => t.direction === 'forward') ? draft.serviceSchedule.trips.filter(t => t.direction === 'forward') : [newServiceTrip('forward', draft.category, draft.forwardDescription)]) } } : {}) }, true) }}
+                onChange={(e) => { const nextDirection = e.target.value as Direction; onUpdate({ ...changeStops(draft, stopIds, nextDirection), ...(draft.serviceSchedule ? { serviceSchedule: { ...draft.serviceSchedule, trips: nextDirection === 'bidirectional' ? (draft.serviceSchedule.trips.some(t => t.direction === 'backward') ? draft.serviceSchedule.trips : [...draft.serviceSchedule.trips, newServiceTrip('backward', draft.category, draft.returnDescription)]) : (draft.serviceSchedule.trips.some(t => t.direction === 'forward') ? draft.serviceSchedule.trips.filter(t => t.direction === 'forward') : [newServiceTrip('forward', draft.category, draft.forwardDescription)]) } } : {}) }, true) }}
               >
                 <option value="bidirectional">Туда и обратно</option>
                 <option value="oneway">В одну сторону</option>
@@ -313,21 +307,9 @@ export function RouteBuilderPanel({
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
-        {n >= 2 && <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} outsidePicking={outsidePicking} onPickOutside={onPickOutside} />}
+        {n >= 2 && <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} />}
         {!draft.itineraries && <>
         <ScheduleEditor draft={draft} onUpdate={onUpdate} />
-        {direction === 'bidirectional' && <fieldset className="generator-section">
-          <legend>Продолжение за картой</legend>
-          <label><input type="checkbox" checked={!!draft.externalSection} onChange={(e) => onUpdate({ externalSection: e.target.checked ? { kind: 'terminal', name: '', minutes: 10 } : undefined, ...(!e.target.checked && draft.returnStopIds && n >= 2 ? changeReturnStops(draft, [stopIds[n - 1], ...returnIds.slice(1).filter((id) => id !== stopIds[n - 1])]) : {}) }, true)} /> Внешний участок после рейса туда</label>
-          {draft.externalSection && <>
-            <label className="trip-description-field">Вид продолжения
-              <select value={draft.externalSection.kind} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, kind: e.target.value as 'terminal' | 'connection' } })}><option value="terminal">Именованная конечная за картой</option><option value="connection">Выезд и возвращение в разных местах</option></select>
-            </label>
-            <label className="trip-description-field">Название вне карты (необязательно)<input value={draft.externalSection.name} maxLength={120} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, name: e.target.value } })} /></label>
-            <label className="trip-description-field">Время вне карты, минут<input type="number" min="1" max="1440" value={draft.externalSection.minutes} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, minutes: Number(e.target.value) } })} /></label>
-            <p className="message">Машина исчезает после последней остановки туда и возвращается на первой остановке обратно через указанное время. Выберите остановки у границы карты; при необходимости создайте свои.</p>
-          </>}
-        </fieldset>}
         {direction === 'bidirectional' && n >= 2 && (
           <div className="direction-preview" role="group" aria-label="Предпросмотр направления">
             <span>Направление:</span>
@@ -495,9 +477,8 @@ export function RouteBuilderPanel({
                 <button className="new-route-stop" aria-label="Создать свою остановку для обратного рейса" disabled={busy} onClick={onCreateStop}><MapPinPlus size={16} />Своя</button>
               </div>
             </div>
-            <p className="message">{draft.externalSection ? 'Первая остановка обратно — место возвращения на карту; последняя совпадает с началом рейса туда.' : 'Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.'}</p>
-            {draft.externalSection && <div><strong>Изменить место возвращения</strong><StopSearch query={entryQuery} setQuery={setEntryQuery} center={center} tram={tram} customStops={customStops} onChoose={(id) => { if (id !== returnIds[returnIds.length - 1]) { const ids = [id, ...returnIds.slice(1).filter((v) => v !== id)]; changeReturn(ids, ids.map(() => null)); setEntryQuery('') } }}><span className="message">Найдите остановку рядом с въездом. При необходимости создайте свою.</span></StopSearch></div>}
-            {draft.returnStopIds && ((!draft.externalSection && returnIds[0] !== stopIds[n - 1]) || returnIds[returnIds.length - 1] !== stopIds[0])
+            <p className="message">Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.</p>
+            {draft.returnStopIds && (returnIds[0] !== stopIds[n - 1] || returnIds[returnIds.length - 1] !== stopIds[0])
               ? <p className="message" role="alert">Конечные изменились. Нажмите «Как туда» и настройте обратный рейс заново.</p>
               : returnGeometry?.error ? <p className="message" role="alert">Обратный рейс: {returnGeometry.error}</p> : null}
             {returnIncompatible ? <div className="incompatible"><p>Замените остановки на подходящие для выбранного транспорта.</p><button className="secondary-button" onClick={onReturnSnap}>Заменить ближайшими</button></div> :

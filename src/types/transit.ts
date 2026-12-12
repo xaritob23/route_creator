@@ -76,37 +76,24 @@ export interface ServiceSchedule {
   trips: ServiceTrip[]
 }
 
-// A self-contained itinerary, independent of the legacy outward/return pair.
-export interface ItineraryOutside {
-  afterStop: number
-  exit: ViaPoint
-  entry?: ViaPoint
-  name: string
-  minutes: number
-}
+// A self-contained itinerary in an outward/return pair.
 export interface RouteItinerary {
   id: string
   description: string
   start: string
   end: string
   direction: 'oneway' | 'loop'
-  outside?: ItineraryOutside
+  pairId?: string
+  pairDirection?: 'forward' | 'backward'
   stopIds: string[]
   legs: ViaPoint[][]
   platforms?: (number | null)[]
-}
-
-export interface ExternalSection {
-  kind: 'terminal' | 'connection'
-  name: string
-  minutes: number
 }
 
 export interface RouteDraft {
   number: string
   customName: string
   operator?: string
-  externalSection?: ExternalSection
   serviceSchedule?: ServiceSchedule
   itineraries?: RouteItinerary[]
   description?: string
@@ -150,7 +137,6 @@ export interface Geometry {
   length: number
   sections: Section[]
   platforms: number[]
-  outside?: { afterStop: number; exitIndex: number; entryIndex?: number; minutes: number }
   error?: string
 }
 
@@ -160,7 +146,6 @@ export interface Trip {
   duration: number
   dwell: number
   speed: number
-  phases?: { kind: 'move' | 'outside' | 'dwell'; start: number; end: number; from: number; to: number; segment: number; first: number; last: number }[]
 }
 
 export interface TransitRoute {

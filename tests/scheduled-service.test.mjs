@@ -16,22 +16,15 @@ test('overnight work windows use local time', () => {
   const night = trip('n', 'forward', { start: '23:30', end: '06:00' })
   assert.equal(tripAvailable(night, date(10, 0, 30)), true)
   assert.equal(tripAvailable(night, date(10, 6)), false)
-  const d = new ServiceDispatcher({ clock: 'real', trips: [night] }, 1, 120, undefined, 0, date(10, 0, 29), () => 0)
+  const d = new ServiceDispatcher({ clock: 'real', trips: [night] }, 1, 120, undefined, date(10, 0, 29), () => 0)
   assert.equal(d.at(date(10, 0, 30, 30)).length, 1)
   assert.equal(d.at(date(10, 12)).length, 0)
 })
 test('a vehicle keeps its randomly chosen variant while available, then changes', () => {
   const a = trip('a', 'forward', { end: '06:20' }), b = trip('b', 'forward')
-  const d = new ServiceDispatcher({ clock: 'simulated', trips: [a, b] }, 1, 60, undefined, 0, date(10, 6), () => 0)
+  const d = new ServiceDispatcher({ clock: 'simulated', trips: [a, b] }, 1, 60, undefined, date(10, 6), () => 0)
   assert.equal(d.at(date(10, 6, 10, 30))[0].trip.id, 'a')
   assert.equal(d.at(date(10, 6, 20, 30))[0].trip.id, 'b')
-})
-test('outside travel keeps a vehicle unavailable until return', () => {
-  const schedule = { clock: 'simulated', trips: [trip('a', 'forward'), trip('b', 'backward')] }
-  const d = new ServiceDispatcher(schedule, 1, 60, 60, 300, date(10, 6), () => 0)
-  assert.equal(d.at(date(10, 6, 2))[0].trip.id, 'a')
-  assert.equal(d.at(date(10, 6, 5))[0].trip.id, 'a')
-  assert.equal(d.at(date(10, 6, 6, 30))[0].trip.id, 'b')
 })
 test('work hours are validated; legacy departure settings are ignored', () => {
   const make = changes => ({ clock: 'real', trips: [trip('x', 'forward', changes)] })

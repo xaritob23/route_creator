@@ -51,10 +51,10 @@ export class ServiceDispatcher {
   private cars: Car[]
   private last = -Infinity
   constructor(private schedule: ServiceSchedule, count: number, private forwardSeconds: number,
-    private backwardSeconds: number | undefined, private externalSeconds: number, initialTime: number,
+    private backwardSeconds: number | undefined, initialTime: number,
     private random: () => number = Math.random) {
     const hasForward = schedule.trips.some(t => t.direction === 'forward'), hasBackward = schedule.trips.some(t => t.direction === 'backward')
-    const cycle = (forwardSeconds + (backwardSeconds ?? 0) + externalSeconds) * 1000
+    const cycle = (forwardSeconds + (backwardSeconds ?? 0)) * 1000
     this.cars = Array.from({ length: count }, (_, i) => ({ number: i + 1, side: hasBackward && (!hasForward || (backwardSeconds && i % 2)) ? 'backward' : 'forward', ready: initialTime - (i / count) * cycle, assigned: {} }))
   }
   get currentTime() { return this.last }
@@ -77,7 +77,7 @@ export class ServiceDispatcher {
         const trip = available.find(t => t.id === car.assigned[car.side]!.id)!
         const duration = trip.direction === 'forward' ? this.forwardSeconds : this.backwardSeconds!
         const arrives = car.ready + duration * 1000
-        const ready = arrives + (trip.direction === 'forward' && this.backwardSeconds ? this.externalSeconds * 1000 : 0)
+        const ready = arrives
         car.run = { number: car.number, trip, departed: car.ready, arrives, ready }
         car.ready = ready
       }

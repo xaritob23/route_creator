@@ -263,31 +263,14 @@ test('operator, route and direction descriptions survive route serialization wit
 })
 
 
-test('external section hides the vehicle for the requested time and keeps ETA consistent', () => {
-  const route = makeRoute({ ...bus, externalSection: { kind: 'connection', name: '', minutes: 5 }, returnStopIds: [bus.stopIds[1], bus.stopIds[0]] }, 0)
+test('legacy external section migrates without losing stops or metadata', () => {
+  const input = { ...bus, customName: 'Старый маршрут', externalSection: {kind:'connection', minutes:5}, returnStopIds:[bus.stopIds[1], bus.stopIds[0]] }
+  const route = makeRoute(input, 0)
   assert.ok(route)
-  assert.equal(route.cycle, route.forward.duration + route.backward.duration + 300)
-  const offset = 0.22 * route.cycle
-  const leaveAt = route.forward.duration - offset
-  const time = leaveAt + 1 + route.cycle
-  const outside = vehiclesAt(route, time)[0]
-  assert.equal(outside.hidden, true)
-  const arrivals = stopArrivals(bus.stopIds[1], [route], [outside])
-  const reverseArrival = arrivals.find((a) => a.to.includes(db.getStop(bus.stopIds[0]).name))
-  assert.ok(Math.abs(reverseArrival.times[0] - 299) < 0.01)
-  const after = vehiclesAt(route, time + 300)[0]
-  assert.equal(after.hidden, false)
-  assert.equal(after.reverse, true)
-  assert.deepEqual(route.backward.geometry.stopIds, [bus.stopIds[1], bus.stopIds[0]])
-  const restored = makeRoute(JSON.parse(JSON.stringify(route.data)), 0)
-  assert.equal(restored.data.externalSection.minutes, 5)
-})
-
-test('external sections require valid duration but names are optional', () => {
-  assert.ok(makeRoute({ ...bus, externalSection: {kind: 'terminal', name: '', minutes: 5} }, 0))
-  assert.equal(makeRoute({ ...bus, externalSection: {kind: 'connection', name: '', minutes: 0} }, 0), undefined)
-  assert.ok(makeRoute({ ...bus, externalSection: {kind: 'terminal', name: 'Аэропорт', minutes: 10} }, 0))
-  assert.equal(makeRoute({ ...bus, returnStopIds: [bus.stopIds[1], bus.stopIds[0]] }, 0), undefined)
+  assert.equal(route.data.externalSection, undefined)
+  assert.equal(route.data.customName, input.customName)
+  assert.deepEqual(route.data.itineraries[0].stopIds, bus.stopIds)
+  assert.deepEqual(route.data.itineraries[1].stopIds, input.returnStopIds)
 })
 
 test('scheduled vehicle positions respect working windows', async () => {
@@ -368,66 +351,11 @@ test('independent trip editor shows the selected itinerary and map editing guida
   assert.match(markup, /Второй/)
 })
 
-test('outside geometry has a real road exit and entry but no artificial stop or connecting line', async () => {
-  const { itineraryGeometry } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
-  const base = computeGeometry(bus)
-  const exit = snapToRoad(base.points[Math.floor(base.points.length / 4)], false, 100)
-  const entry = snapToRoad(base.points[Math.floor(base.points.length * 3 / 4)], false, 100)
-  const item = { id:'external', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds: bus.stopIds, legs: [], outside: {afterStop:0, exit, entry, name:'', minutes:5} }
-  const g = itineraryGeometry(bus, item)
-  assert.equal(g.error, undefined)
-  assert.deepEqual(g.stopIds, bus.stopIds)
-  assert.equal(g.stops.length, bus.stopIds.length)
-  assert.equal(g.outside.minutes, 5)
-  assert.equal(g.distances[g.outside.exitIndex], g.distances[g.outside.entryIndex])
-  assert.ok(distance(g.points[g.outside.exitIndex], exit) < 0.01)
-  assert.ok(distance(g.points[g.outside.entryIndex], entry) < 0.01)
-  assert.ok(!g.sections.some(s => s.start <= g.outside.exitIndex && s.end >= g.outside.entryIndex))
-})
-
-test('an outside road gap hides the vehicle for the requested time and predicts the re-entry stops', async () => {
-  const { independentVehiclesAt } = await server.ssrLoadModule('/src/utils/simulation.ts')
-  const base = computeGeometry(bus)
-  const exit = snapToRoad(base.points[Math.floor(base.points.length / 4)], false, 100)
-  const entry = snapToRoad(base.points[Math.floor(base.points.length * 3 / 4)], false, 100)
-  const item = { id:'gap', description:'', start:'00:00', end:'00:00', direction:'oneway', stopIds: bus.stopIds, legs: [], outside: {afterStop:0, exit, entry, name:'', minutes:5} }
-  const route = makeRoute({ ...bus, direction:'oneway', itineraries:[item], serviceSchedule:undefined }, 0)
+test('legacy itinerary outside segment is discarded without losing its stops', () => {
+  const item = { id:'old', description:'test', start:'05:30', end:'01:00', direction:'oneway', stopIds:bus.stopIds, legs:[], outside:{afterStop:0, exit:{x:0,y:0}, minutes:5} }
+  const route = makeRoute({ ...bus, itineraries:[item] }, 0)
   assert.ok(route)
-  const trip = route.compiledItineraries[0].trip, gap = trip.phases.find(p => p.kind === 'outside')
-  assert.equal(gap.end - gap.start, 300)
-  const start = new Date(2026, 2, 10, 12).getTime()
-  independentVehiclesAt(route, start)
-  const invisible = independentVehiclesAt(route, start + (gap.start + 1) * 1000)[0]
-  assert.equal(invisible.hidden, true)
-  assert.ok(stopArrivals(bus.stopIds[1], [route], [invisible]).length)
-  const returned = independentVehiclesAt(route, start + (gap.end + 0.1) * 1000)[0]
-  assert.equal(returned.hidden, false)
-  assert.ok(distance(returned, entry) < 5)
-})
-
-test('an itinerary can finish outside without inventing an arrival at its last on-map stop', async () => {
-  const { independentVehiclesAt } = await server.ssrLoadModule('/src/utils/simulation.ts')
-  const base = computeGeometry(bus), exit = snapToRoad(base.points[Math.floor(base.points.length * 0.8)], false, 100)
-  const item = { id:'outside-terminal', description:'', start:'00:00', end:'00:00', direction:'oneway', stopIds: bus.stopIds.slice(0, 2), legs: [], outside: {afterStop:1, exit, name:'Аэропорт', minutes:3} }
-  const route = makeRoute({ ...bus, direction:'oneway', itineraries:[item], serviceSchedule:undefined }, 0)
-  assert.ok(route)
-  const trip = route.compiledItineraries[0].trip, gap = trip.phases.find(p => p.kind === 'outside')
-  assert.ok(Math.abs(gap.end - gap.start - 180) < 1e-8)
-  assert.equal(trip.geometry.stopIds.length, 2)
-  const now = new Date(2026,2,10,12).getTime()
-  independentVehiclesAt(route, now)
-  assert.equal(independentVehiclesAt(route, now + (gap.start + 1) * 1000)[0].hidden, true)
-  assert.equal(independentVehiclesAt(route, now + (gap.end + 1) * 1000).length, 0)
-  assert.equal(independentVehiclesAt(route, now + (gap.end + 1000) * 1000).length, 0)
-})
-
-test('outside boundaries and name round-trip without becoming saved stops', async () => {
-  const { itineraryGeometry } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
-  const base = computeGeometry(bus), exit = snapToRoad(base.points[Math.floor(base.points.length / 4)], false, 100), entry = snapToRoad(base.points[Math.floor(base.points.length * 3 / 4)], false, 100)
-  const item = { id:'gap-save', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:bus.stopIds, legs:[], outside:{afterStop:0, exit, entry, name:'За городом', minutes:7} }
-  const data = JSON.parse(JSON.stringify({ ...bus, direction:'oneway', itineraries:[item], serviceSchedule:undefined }))
-  const route = makeRoute(data, 0)
-  assert.ok(route)
-  assert.equal(route.data.itineraries[0].outside.name, 'За городом')
-  assert.deepEqual(itineraryGeometry(data, data.itineraries[0]).stopIds, bus.stopIds)
+  assert.equal(route.data.itineraries[0].outside, undefined)
+  assert.deepEqual(route.data.itineraries[0].stopIds, item.stopIds)
+  assert.equal(route.data.itineraries[0].description, 'test')
 })
