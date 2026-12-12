@@ -95,7 +95,6 @@ export function App() {
   const [routingBusy, setRoutingBusy] = useState(false)
   const [previewReturn, setPreviewReturn] = useState(false)
   const [selectedItineraryId, setSelectedItineraryId] = useState<string>()
-  const [outsidePicking, setOutsidePicking] = useState<'exit' | 'entry'>()
   const [collapsed, setCollapsed] = useState(false)
   const [layers, setLayers] = useState<Layers>({ stops: true, routes: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
@@ -251,7 +250,6 @@ export function App() {
     setPlatformRequest(undefined)
     setPlatformPreview(undefined)
     setStopForm(undefined)
-    setOutsidePicking(undefined)
     setCollapsed(false)
   }, [])
 
@@ -289,7 +287,6 @@ export function App() {
 
   function create(from?: string) {
     setSelectedItineraryId(undefined)
-    setOutsidePicking(undefined)
     setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
@@ -310,7 +307,6 @@ export function App() {
 
   function edit(r: TransitRoute) {
     setSelectedItineraryId(undefined)
-    setOutsidePicking(undefined)
     setPreviewReturn(false)
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
@@ -338,32 +334,15 @@ export function App() {
     if (!draft || !selectedItinerary || !draft.itineraries) return false
     const stop = getStop(id)
     if (!stop || stop.hasTram !== (draft.type === 'tram')) { message(`${errorPrefix}Выберите остановку для этого вида транспорта.`); return false }
-    if (selectedItinerary.outside && !selectedItinerary.outside.entry) { message('Добавьте точку возвращения или завершите рейс за картой'); return false }
     if (selectedItinerary.stopIds.at(-1) === id) { message('Эта остановка уже выбрана последней'); return false }
     const base = itineraryDraft(draft, selectedItinerary)
     const next = changeStops(base, [...selectedItinerary.stopIds, id])
     const candidate = { ...base, ...next }
-    const item = { ...selectedItinerary, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms }
-    const result = selectedItinerary.outside ? itineraryGeometry(draft, item) : computeGeometry(candidate)
+    const result = computeGeometry(candidate)
     if (result.error) { message(errorPrefix + result.error); return false }
     update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
     if (focus) camera.focus(stop, Math.max(0.35, camera.view.zoom))
     return true
-  }
-
-  function placeOutside(point: Point) {
-    if (!draft || !selectedItinerary || !draft.itineraries || !outsidePicking) return
-    const snapped = snapStopPosition(point, draft.type === 'tram', camera.view.zoom)
-    const via = snapped && stopAttachmentPoint(snapped, draft.type === 'tram')
-    if (!via) return message('Выберите точку на ближайшей дороге или рельсах')
-    const existing = selectedItinerary.outside
-    const outside = outsidePicking === 'exit'
-      ? { afterStop: selectedItinerary.stopIds.length - 1, exit: via, name: existing?.name ?? '', minutes: existing?.minutes ?? 10 }
-      : existing ? { ...existing, entry: via } : undefined
-    if (!outside || outside.afterStop < 0) return message('Сначала добавьте остановку рейса')
-    update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, outside } : t) }, true)
-    setOutsidePicking(undefined)
-    message(outsidePicking === 'exit' ? 'Точка выезда добавлена' : 'Точка возвращения добавлена; выберите следующую остановку')
   }
 
   function appendReturnStop(id: string, focus = false, errorPrefix = '') {
@@ -830,9 +809,7 @@ export function App() {
               returnGeometry={returnGeometry}
               previewReturn={showingReturn}
               selectedItineraryId={selectedItinerary?.id}
-              onSelectItinerary={(id) => { setSelectedItineraryId(id); setOutsidePicking(undefined) }}
-              outsidePicking={outsidePicking}
-              onPickOutside={setOutsidePicking}
+              onSelectItinerary={setSelectedItineraryId}
               onItineraryFocus={(index) => { if (selectedItinerary) camera.focus(platformPosition(selectedItinerary.stopIds[index], selectedItinerary.platforms?.[index] ?? mapGeometry?.platforms[index])) }}
               onItineraryPlatforms={(index) => { if (!selectedItinerary) return; const id = selectedItinerary.stopIds[index]; setPlatformRequest({ stopId: id, index, itineraryId: selectedItinerary.id }); setPlatformPreview(undefined); if (lowPower) camera.focus(getStop(id), camera.view.zoom); else camera.fit(platformsAt(id).slice(0, 12), true) }}
               onPreviewDirection={actions.switchPreview}
@@ -962,12 +939,10 @@ export function App() {
                 snapped: stopPoint,
                 onPlace: stopLocked ? undefined : placeStop,
               }
-            : outsidePicking && draft ? { tram: draft.type === 'tram', onPlace: placeOutside } : undefined
+            : undefined
         }
-        boundaryPoints={selectedItinerary?.outside ? [{ point: selectedItinerary.outside.exit, label: selectedItinerary.outside.name || 'Выезд' }, ...(selectedItinerary.outside.entry ? [{ point: selectedItinerary.outside.entry, label: 'Возвращение' }] : [])] : undefined}
         draft={mapDraft}
         geometry={mapGeometry}
-        readOnlyPreview={!!selectedItinerary?.outside}
         lowPower={lowPower}
         onMove={(c) => {
           setFollowing(false)

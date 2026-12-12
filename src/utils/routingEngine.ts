@@ -40,10 +40,6 @@ export function computeGeometry(draft: RouteDraft, reverse = false) {
   return engine.computeGeometry(draft, reverse, routeCustomStops(draft))
 }
 
-export function computeGeometryWithExtraStops(draft: RouteDraft, extra: CustomStop[]) {
-  return engine.computeGeometry(draft, false, [...routeCustomStops(draft), ...extra])
-}
-
 export function previewVia(draft: RouteDraft, change: ViaChange, via: ViaPoint) {
   return engine.previewVia(draft, change, via, routeCustomStops(draft))
 }

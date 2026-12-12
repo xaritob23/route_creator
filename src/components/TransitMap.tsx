@@ -49,7 +49,6 @@ interface Props {
   readOnlyPreview?: boolean
   lowPower?: boolean
   stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
-  boundaryPoints?: { point: Point; label: string }[]
   onMove: (p: Camera) => void
   onStop: (id: string) => void
   onVehicle: (id: string) => void
@@ -506,7 +505,6 @@ export function TransitMap(props: Props) {
           )}
         </div>
       )}
-      {!!props.boundaryPoints?.length && <svg className="routes-layer" width={v.width} height={v.height} aria-hidden="true" style={{ pointerEvents: 'none' }}>{props.boundaryPoints.map(({point, label}, i) => { const p = toScreen(v, point); return <g key={i}><circle cx={p.x} cy={p.y} r="7" fill="#263b56" stroke="white" strokeWidth="2"/><text x={p.x + 10} y={p.y - 8} fontSize="12" fontWeight="700" fill="#263b56" stroke="white" strokeWidth="3" paintOrder="stroke">{label}</text></g> })}</svg>}
       {!draft && (
         <VehicleLayer
           routes={routes}

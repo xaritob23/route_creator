@@ -3,7 +3,7 @@ import type { Geometry, RouteData, TransitRoute, Trip, Vehicle, TransportType, S
 import { MAX_VEHICLES, TRANSPORT_META } from '../types/transit'
 import { computeGeometry, interpolate } from './routingEngine'
 import { clockMinutes, ServiceDispatcher, validSchedule } from './scheduledService'
-import { itineraryGeometry, validItineraries } from './routeItineraries'
+import { itineraryGeometry, materializeItineraries, validItineraries } from './routeItineraries'
 import { ItineraryDispatcher } from './itineraryDispatcher'
 
 const acceleration = 1.5 // m/s^2
@@ -22,38 +22,6 @@ export function schedule(geometry: Geometry, type: TransportType): Trip {
   const speed = kph / 3.6
   const arrivals = [0]
   let duration = 0
-  if (geometry.outside) {
-    const out = geometry.outside
-    const phases: NonNullable<Trip['phases']> = []
-    const move = (fromIndex: number, toIndex: number, segment: number) => {
-      const from = geometry.distances[fromIndex], to = geometry.distances[toIndex]
-      const end = duration + profile(to - from, speed).duration
-      phases.push({ kind: 'move', start: duration, end, from, to, segment, first: fromIndex, last: toIndex })
-      duration = end
-    }
-    const leave = (segment: number) => {
-      const position = geometry.distances[out.exitIndex], end = duration + out.minutes * 60
-      phases.push({ kind: 'outside', start: duration, end, from: position, to: position, segment, first: out.exitIndex, last: out.exitIndex })
-      duration = end
-    }
-    for (let i = 1; i < geometry.stops.length; i++) {
-      if (out.afterStop === i - 1) {
-        move(geometry.stops[i - 1], out.exitIndex, i)
-        leave(i)
-        move(out.entryIndex!, geometry.stops[i], i)
-      } else move(geometry.stops[i - 1], geometry.stops[i], i)
-      arrivals.push(duration)
-      const point = geometry.stops[i], end = duration + dwell
-      phases.push({ kind: 'dwell', start: duration, end, from: geometry.distances[point], to: geometry.distances[point], segment: i, first: point, last: point })
-      duration = end
-    }
-    if (out.entryIndex === undefined) {
-      const last = geometry.stops.length - 1
-      move(geometry.stops[last], out.exitIndex, last)
-      leave(last)
-    }
-    return { geometry, arrivals, duration, dwell, speed, phases }
-  }
   for (let i = 1; i < geometry.stops.length; i++) {
     const from = geometry.distances[geometry.stops[i - 1]]
     const to = geometry.distances[geometry.stops[i]]
@@ -64,20 +32,36 @@ export function schedule(geometry: Geometry, type: TransportType): Trip {
   return { geometry, arrivals, duration, dwell, speed }
 }
 
-export function makeRoute(data: RouteData, launchedAt: number): TransitRoute | undefined {
-  if (!data.stopIds.every((id) => stopMap.has(id)) || data.stopIds.length < 2 || !TRANSPORT_META[data.type] || !Number.isInteger(data.vehicleCount) || data.vehicleCount < 1 || data.vehicleCount > MAX_VEHICLES) return
-  if (data.itineraries && (data.externalSection || !validItineraries(data, data.itineraries))) return
-  if (!data.itineraries && data.serviceSchedule && !validSchedule(data.serviceSchedule, data.direction === 'bidirectional')) return
-  if (data.externalSection && (data.direction !== 'bidirectional' || !Number.isFinite(data.externalSection.minutes) || data.externalSection.minutes <= 0 || data.externalSection.minutes > 1440 || (data.externalSection.kind !== 'terminal' && data.externalSection.kind !== 'connection'))) return
+export function makeRoute(input: RouteData, launchedAt: number): TransitRoute | undefined {
+  // Old exports may contain the removed outside-map feature. Keep their real
+  // stops as ordinary itineraries, and discard only the outside segment.
+  const old = input as RouteData & { externalSection?: unknown }
+  const hasLegacyOutside = !!old.externalSection || !!old.itineraries?.some(t => 'outside' in t)
+  let data = input
+  if (hasLegacyOutside) {
+    const { externalSection: _removed, ...rest } = old
+    const itineraries = (old.itineraries ?? materializeItineraries(old)).map(t => {
+      const { outside: _outside, ...kept } = t as typeof t & { outside?: unknown }
+      return kept
+    })
+    data = { ...rest, itineraries }
+  }
+  if (!TRANSPORT_META[data.type] || !Number.isInteger(data.vehicleCount) || data.vehicleCount < 1 || data.vehicleCount > MAX_VEHICLES) return
+  if (data.itineraries) {
+    if (!validItineraries(data, data.itineraries)) return
+    const compiledItineraries = data.itineraries.map(definition => ({ definition, trip: schedule(itineraryGeometry(data, definition), data.type) }))
+    const forward = compiledItineraries[0].trip, backward = compiledItineraries[1]?.trip
+    const first = getStop(forward.geometry.stopIds[0]), last = getStop(forward.geometry.stopIds[forward.geometry.stopIds.length - 1])
+    const name = data.customName.trim() || (compiledItineraries[0].definition.direction === 'loop' ? `Кольцевой: ${first.name}` : `${first.name} – ${last.name}`)
+    return { data, name, forward, backward, compiledItineraries, cycle: forward.duration + (backward?.duration ?? 0), launchedAt }
+  }
+  if (!data.stopIds.every(id => stopMap.has(id)) || data.stopIds.length < 2) return
+  if (data.serviceSchedule && !validSchedule(data.serviceSchedule, data.direction === 'bidirectional')) return
   if (data.direction === 'bidirectional' && data.returnStopIds &&
-      (data.returnStopIds.length < 2 || !data.returnStopIds.every((id) => stopMap.has(id)) ||
-       (!data.externalSection && data.returnStopIds[0] !== data.stopIds[data.stopIds.length - 1]) ||
-       data.returnStopIds[data.returnStopIds.length - 1] !== data.stopIds[0])) return
-  const first = getStop(data.stopIds[0]),
-    last = getStop(data.stopIds[data.stopIds.length - 1])
-  const name =
-    data.customName.trim() ||
-    (data.direction === 'loop' ? `Кольцевой: ${first.name}` : `${first.name} \u2013 ${last.name}`)
+      (data.returnStopIds.length < 2 || !data.returnStopIds.every(id => stopMap.has(id)) ||
+       data.returnStopIds[0] !== data.stopIds[data.stopIds.length - 1] || data.returnStopIds[data.returnStopIds.length - 1] !== data.stopIds[0])) return
+  const first = getStop(data.stopIds[0]), last = getStop(data.stopIds[data.stopIds.length - 1])
+  const name = data.customName.trim() || (data.direction === 'loop' ? `Кольцевой: ${first.name}` : `${first.name} – ${last.name}`)
   const geom = computeGeometry(data)
   if (geom.error || geom.length < 1) return
   const forward = schedule(geom, data.type)
@@ -87,8 +71,7 @@ export function makeRoute(data: RouteData, launchedAt: number): TransitRoute | u
     if (back.error || back.length < 1) return
     backward = schedule(back, data.type)
   }
-  const compiledItineraries = data.itineraries?.map(definition => ({ definition, trip: schedule(itineraryGeometry(data, definition), data.type) }))
-  return { data, name, forward, backward, compiledItineraries, cycle: forward.duration + (backward?.duration ?? 0) + (backward && data.externalSection ? data.externalSection.minutes * 60 : 0), launchedAt }
+  return { data, name, forward, backward, cycle: forward.duration + (backward?.duration ?? 0), launchedAt }
 }
 
 function atDistance(g: Geometry, metres: number) {
@@ -111,29 +94,6 @@ function vehicleAtPhase(route: TransitRoute, i: number, reverse: boolean, phase:
     const { data, forward, backward } = route
     const trip = selectedTrip ?? (reverse ? backward! : forward)
     const { arrivals, geometry: g, dwell, speed } = trip
-    if (trip.phases) {
-      const part = trip.phases.find(p => phase < p.end) ?? trip.phases[trip.phases.length - 1]
-      const segment = part.segment
-      let point = g.points[part.first], angle = 0, kph = 0
-      if (part.kind === 'move' && part.last > part.first && part.to > part.from) {
-        const local = Math.max(0, Math.min(part.end - part.start, phase - part.start))
-        const { peak, ramp, duration } = profile(part.to - part.from, speed)
-        const remaining = Math.max(0, duration - local)
-        const metres = remaining < ramp ? part.to - 0.5 * acceleration * remaining ** 2 : local < ramp ? part.from + 0.5 * acceleration * local ** 2 : part.from + peak * (local - ramp / 2)
-        const pos = (d: number) => {
-          d = Math.max(part.from, Math.min(part.to, d))
-          let a = part.first, b = part.last
-          while (a + 1 < b) { const mid = (a + b) >> 1; if (g.distances[mid] <= d) a = mid; else b = mid }
-          const delta = g.distances[b] - g.distances[a]
-          return delta ? interpolate(g.points[a], g.points[b], Math.max(0, Math.min(1, (d - g.distances[a]) / delta))) : g.points[a]
-        }
-        point = pos(metres)
-        const a = pos(metres - 5), b = pos(metres + 5)
-        angle = Math.atan2(b.y - a.y, b.x - a.x)
-        kph = Math.round(Math.max(0, Math.min(local, remaining, ramp)) * acceleration * 3.6)
-      }
-      return { id: `${data.id}:${i}`, number: i + 1, route, reverse, hidden: hidden || part.kind === 'outside', cyclePhase, trip, phase, segment, standing: part.kind === 'dwell', kph, ...point, angle }
-    }
     let segment = 1
     while (segment < arrivals.length - 1 && phase >= arrivals[segment] + dwell) segment++
     const standing = phase >= arrivals[segment]
@@ -152,11 +112,11 @@ function vehicleAtPhase(route: TransitRoute, i: number, reverse: boolean, phase:
 export function scheduledVehiclesAt(route: TransitRoute, epochMilliseconds: number): Vehicle[] {
   const schedule = route.data.serviceSchedule
   if (!schedule) return []
-  const signature = [route.data.vehicleCount, route.forward.duration, route.backward?.duration, route.data.externalSection?.minutes].join(':')
+  const signature = [route.data.vehicleCount, route.forward.duration, route.backward?.duration].join(':')
   let cached = dispatchers.get(schedule)
   if (!cached || cached.signature !== signature || (schedule.clock === 'real' && epochMilliseconds < cached.dispatcher.currentTime - 3000)) {
     cached = { signature, dispatcher: new ServiceDispatcher(schedule, route.data.vehicleCount, route.forward.duration,
-      route.backward?.duration, (route.data.externalSection?.minutes ?? 0) * 60, epochMilliseconds) }
+      route.backward?.duration, epochMilliseconds) }
     dispatchers.set(schedule, cached)
   }
   const dispatcher = cached.dispatcher
@@ -204,11 +164,9 @@ export function vehiclesAt(route: TransitRoute, now: number): Vehicle[] {
   const { data, cycle, forward, backward } = route
   return Array.from({ length: data.vehicleCount }, (_, i) => {
     const elapsed = (Math.max(0, now - route.launchedAt) + ((i + 0.22) * cycle) / data.vehicleCount) % cycle
-    const outside = backward && data.externalSection ? data.externalSection.minutes * 60 : 0
-    const hidden = !!outside && elapsed >= forward.duration && elapsed < forward.duration + outside
-    const reverse = !!backward && elapsed >= forward.duration + outside
-    const phase = hidden ? forward.duration : reverse ? elapsed - forward.duration - outside : elapsed
-    return vehicleAtPhase(route, i, reverse, phase, hidden, elapsed)
+    const reverse = !!backward && elapsed >= forward.duration
+    const phase = reverse ? elapsed - forward.duration : elapsed
+    return vehicleAtPhase(route, i, reverse, phase, false, elapsed)
   })
 }
 
@@ -224,10 +182,10 @@ export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehic
       for (let i = 0; i < geometry.stopIds.length; i++) {
         if (geometry.stopIds[i] !== id || (i === geometry.stopIds.length - 1 && route.data.direction === 'loop'))
           continue
-        const targetTime = arrivals[i] + (trip === route.forward ? 0 : route.forward.duration + (route.data.externalSection?.minutes ?? 0) * 60)
+        const targetTime = arrivals[i] + (trip === route.forward ? 0 : route.forward.duration)
         for (const v of fleet) {
           if (route.data.serviceSchedule || route.compiledItineraries) {
-            if ((v.hidden && trip.geometry.outside?.entryIndex === undefined) || v.trip !== trip) continue
+            if (v.hidden || v.trip !== trip) continue
             const eta = arrivals[i] - v.phase
             if (eta >= -dwell && (i === 0 || i >= v.segment)) times.push(Math.max(0, eta))
           } else {
