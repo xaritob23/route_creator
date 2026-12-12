@@ -1,11 +1,12 @@
 export type TransportType = 'bus' | 'trolleybus' | 'tram' | 'marshrutka' | 'electrobus'
 export type Direction = 'bidirectional' | 'oneway' | 'loop'
-export type RouteCategory = 'social' | 'local' | 'magistral' | 'express' | 'suburban'
+export type RouteCategory = 'social' | 'local' | 'magistral' | 'express' | 'suburban' | 'night' | 'aeroexpress'
 export type Point = { x: number; y: number }
 export type Camera = Point & { zoom: number }
 export type View = Camera & { width: number; height: number }
 export interface Layers {
   stops: boolean
+  routes: boolean
   rails: boolean
   names: boolean
   numbers: boolean
@@ -56,9 +57,61 @@ export interface CustomStop extends TransitStop, CustomStopRecord {
 export const CUSTOM_PLATFORM = { primary: -1, opposite: -2 } as const
 export const isCustomStop = (stop: TransitStop): stop is CustomStop => 'attachment' in stop
 
+export const MAX_VEHICLES = 500
+
+export interface ServiceTrip {
+  id: string
+  direction: 'forward' | 'backward'
+  description: string
+  start: string
+  end: string
+  // Legacy imports may still contain departure settings; work windows replace them.
+  mode?: 'interval' | 'exact'
+  interval?: number
+  departures?: string[]
+}
+export interface ServiceSchedule {
+  clock: 'real' | 'simulated'
+  simulatedStart?: string
+  trips: ServiceTrip[]
+}
+
+// A self-contained itinerary, independent of the legacy outward/return pair.
+export interface ItineraryOutside {
+  afterStop: number
+  exit: ViaPoint
+  entry?: ViaPoint
+  name: string
+  minutes: number
+}
+export interface RouteItinerary {
+  id: string
+  description: string
+  start: string
+  end: string
+  direction: 'oneway' | 'loop'
+  outside?: ItineraryOutside
+  stopIds: string[]
+  legs: ViaPoint[][]
+  platforms?: (number | null)[]
+}
+
+export interface ExternalSection {
+  kind: 'terminal' | 'connection'
+  name: string
+  minutes: number
+}
+
 export interface RouteDraft {
   number: string
   customName: string
+  operator?: string
+  externalSection?: ExternalSection
+  serviceSchedule?: ServiceSchedule
+  itineraries?: RouteItinerary[]
+  description?: string
+  forwardDescription?: string
+  returnDescription?: string
   type: TransportType
   direction: Direction
   vehicleCount: number
@@ -79,6 +132,7 @@ export interface RouteDraft {
 export interface RouteData extends RouteDraft {
   id: string
   visible: boolean
+  vehiclesVisible?: boolean
 }
 
 export interface Section {
@@ -96,6 +150,7 @@ export interface Geometry {
   length: number
   sections: Section[]
   platforms: number[]
+  outside?: { afterStop: number; exitIndex: number; entryIndex?: number; minutes: number }
   error?: string
 }
 
@@ -105,6 +160,7 @@ export interface Trip {
   duration: number
   dwell: number
   speed: number
+  phases?: { kind: 'move' | 'outside' | 'dwell'; start: number; end: number; from: number; to: number; segment: number; first: number; last: number }[]
 }
 
 export interface TransitRoute {
@@ -112,6 +168,7 @@ export interface TransitRoute {
   name: string
   forward: Trip
   backward?: Trip
+  compiledItineraries?: { definition: RouteItinerary; trip: Trip }[]
   cycle: number
   launchedAt: number
 }
@@ -121,6 +178,10 @@ export interface Vehicle extends Point {
   number: number
   route: TransitRoute
   reverse: boolean
+  hidden?: boolean
+  cyclePhase?: number
+  serviceTripId?: string
+  serviceDescription?: string
   trip: Trip
   phase: number
   segment: number

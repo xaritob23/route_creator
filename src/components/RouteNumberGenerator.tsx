@@ -5,6 +5,7 @@ import { NUMBERING_SOURCE, SECTORS } from '../data/magistral'
 import { CATEGORIES, ROUTE_COLORS, routeAppearance } from '../utils/routeAppearance'
 import { generateNumber, routeRegistry, type GeneratedNumber } from '../utils/numberGenerator'
 import { RouteBadge } from './TransportIcons'
+import { defaultHours, newServiceSchedule } from '../utils/scheduledService'
 
 export function RouteNumberGenerator({
   draft,
@@ -38,7 +39,10 @@ export function RouteNumberGenerator({
     )
     setResult(next)
     setAttempt((n) => n + 1)
-    onUpdate({ category, sector, routeColor: color, number: next.number }, true)
+    const oldDefaults = defaultHours(draft.category), hours = defaultHours(category)
+    const serviceSchedule = draft.serviceSchedule ? { ...draft.serviceSchedule, trips: draft.serviceSchedule.trips.map(t => t.start === oldDefaults.start && t.end === oldDefaults.end ? { ...t, ...hours } : t) } : newServiceSchedule(draft.direction === 'bidirectional', category, draft.forwardDescription, draft.returnDescription)
+    const itineraries = draft.itineraries?.map(t => t.start === oldDefaults.start && t.end === oldDefaults.end ? { ...t, ...hours } : t)
+    onUpdate({ category, sector, routeColor: color, number: next.number, serviceSchedule, itineraries, ...(category === 'aeroexpress' ? { type: 'bus' as const, operator: 'Аэроэкспресс' } : {}) }, true)
   }
   return (
     <>
@@ -101,7 +105,7 @@ export function RouteNumberGenerator({
             </div>
           </div>
         )}
-        {category !== 'suburban' ? <fieldset className="generator-section">
+        {category !== 'suburban' && category !== 'night' && category !== 'aeroexpress' ? <fieldset className="generator-section">
           <legend>
             <span>2</span>Сектор Москвы
           </legend>
@@ -133,6 +137,9 @@ export function RouteNumberGenerator({
             Секторы нумерации не совпадают с административными районами. Однозначные м1–м9 зарезервированы для диаметров
             и здесь не генерируются.
           </p>
+        </fieldset> : category === 'aeroexpress' ? <fieldset className="generator-section"><legend><span>2</span>Экспресс-автобусы</legend><p className="generator-note">Предлагаются реальные номера 1185 (Домодедовская — аэропорт Домодедово), 1195 (Ховрино — Шереметьево B/C) и 1195D (Ховрино — Шереметьево D). Остановки и путь нужно задать самостоятельно; актуальность проверяйте у перевозчика.</p><a className="generator-source" href="https://www.svo.aero/ru/htgt/to-moscow/express-bus-to-moscow" target="_blank" rel="noreferrer">Экспресс-автобусы в Шереметьево <ArrowUpRight size={15}/></a></fieldset> : category === 'night' ? <fieldset className="generator-section"><legend><span>2</span>Ночной маршрут</legend>
+          <p className="generator-note">Генератор предлагает номер от н1 до н99. Это условный диапазон приложения, а не официальное присвоение; секторы «Магистрали» не применяются. Категория не задаёт часы работы автоматически: их можно настроить в расписании маршрута.</p>
+          <a className="generator-source" href="https://transport.mos.ru/transport/marshruty/nightroute" target="_blank" rel="noreferrer">Ночные маршруты Москвы <ArrowUpRight size={15}/></a>
         </fieldset> : <fieldset className="generator-section"><legend><span>2</span>Москва — область</legend>
           <p className="generator-note">Пригородные маршруты связывают Москву с Московской областью. Для проекта «Москва — область» используются номера тысячной серии. Здесь случайно предлагается номер от 1000 до 1999; сектор «Магистрали» не применяется.</p>
           <a className="generator-source" href="https://www.mos.ru/news/item/166889073/" target="_blank" rel="noreferrer">Примеры маршрутов на mos.ru <ArrowUpRight size={15}/></a>

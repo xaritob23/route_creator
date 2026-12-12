@@ -23,6 +23,8 @@ import {
 import { MemoRouteBuilderPanel as RouteBuilderPanel } from './components/RouteBuilderPanel'
 import { TransitMap } from './components/TransitMap'
 import { Help, MapControls } from './components/MapControls'
+import { newServiceSchedule } from './utils/scheduledService'
+import { itineraryDraft, itineraryGeometry } from './utils/routeItineraries'
 import { SimulationClock } from './utils/simulationClock'
 import { MemoPlatformPicker as PlatformPicker, type PlatformRequest } from './components/PlatformPicker'
 import { platformsAt, platformPosition, type Platform } from './utils/platforms'
@@ -92,8 +94,10 @@ export function App() {
   const [stopForm, setStopForm] = useState<CustomStopForm>()
   const [routingBusy, setRoutingBusy] = useState(false)
   const [previewReturn, setPreviewReturn] = useState(false)
+  const [selectedItineraryId, setSelectedItineraryId] = useState<string>()
+  const [outsidePicking, setOutsidePicking] = useState<'exit' | 'entry'>()
   const [collapsed, setCollapsed] = useState(false)
-  const [layers, setLayers] = useState<Layers>({ stops: true, rails: false, names: true, numbers: true, metro: true })
+  const [layers, setLayers] = useState<Layers>({ stops: true, routes: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
   const [paused, setPaused] = useState(false)
   const [help, setHelp] = useState(false)
@@ -110,9 +114,15 @@ export function App() {
     speed,
     !!(selection.routeId || selection.stopId) && !editor && !stopForm
   )
+  const [calendarTick, setCalendarTick] = useState(0)
+  useEffect(() => {
+    if (!(selection.routeId || selection.stopId) || !routes.some((r) => r.data.serviceSchedule?.clock === 'real')) return
+    const timer = setInterval(() => setCalendarTick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [selection.routeId, selection.stopId, routes])
   const vehicles = useMemo(
     () => routes.filter((r) => r.data.visible).flatMap((r) => vehiclesAt(r, time)),
-    [routes, time]
+    [routes, time, calendarTick]
   )
   const route = routes.find((r) => r.data.id === selection.routeId)
   const vehicle = vehicles.find((v) => v.id === selection.vehicleId)
@@ -121,7 +131,7 @@ export function App() {
   const editedStopId = stopForm?.id
   const stopLocked =
     !!editedStopId &&
-    (routes.some((r) => (r.data.stopIds.includes(editedStopId) || r.data.returnStopIds?.includes(editedStopId))) || !!(draft?.stopIds.includes(editedStopId) || draft?.returnStopIds?.includes(editedStopId)))
+    (routes.some((r) => (r.data.stopIds.includes(editedStopId) || r.data.returnStopIds?.includes(editedStopId) || r.data.itineraries?.some(t => t.stopIds.includes(editedStopId)))) || !!(draft?.stopIds.includes(editedStopId) || draft?.returnStopIds?.includes(editedStopId) || draft?.itineraries?.some(t => t.stopIds.includes(editedStopId))))
   const stopPoint = useMemo(
     () => stopForm?.position && stopAttachmentPoint(stopForm.position, stopForm.hasTram),
     [stopForm?.position, stopForm?.hasTram]
@@ -143,9 +153,10 @@ export function App() {
       : undefined,
     [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, draft?.returnLegs, customStops]
   )
-  const showingReturn = !!draft && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
-  const mapGeometry = showingReturn ? returnGeometry : geometry
-  const mapDraft = useMemo(() => draft && (showingReturn ? returnDraft(draft) : draft), [draft, showingReturn, customStops])
+  const selectedItinerary = draft?.itineraries?.find(t => t.id === selectedItineraryId) ?? draft?.itineraries?.[0]
+  const showingReturn = !!draft && !selectedItinerary && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
+  const mapDraft = useMemo(() => draft && (selectedItinerary ? itineraryDraft(draft, selectedItinerary) : showingReturn ? returnDraft(draft) : draft), [draft, selectedItinerary, showingReturn, customStops])
+  const mapGeometry = useMemo(() => selectedItinerary && draft ? itineraryGeometry(draft, selectedItinerary) : showingReturn ? returnGeometry : geometry, [selectedItinerary, mapDraft, showingReturn, returnGeometry, geometry, customStops])
 
   const message = useCallback((text: string, undo?: () => void) => setToast({ text, undo }), [])
   useLayoutEffect(() => {
@@ -219,6 +230,10 @@ export function App() {
               ...e.undo[e.undo.length - 1].draft,
               number: e.undo[e.undo.length - 1].numberChanged ? e.undo[e.undo.length - 1].draft.number : e.draft.number,
               customName: e.draft.customName,
+              operator: e.draft.operator,
+              description: e.draft.description,
+              forwardDescription: e.draft.forwardDescription,
+              returnDescription: e.draft.returnDescription,
               vehicleCount: e.draft.vehicleCount,
             },
             undo: e.undo.slice(0, -1),
@@ -236,6 +251,7 @@ export function App() {
     setPlatformRequest(undefined)
     setPlatformPreview(undefined)
     setStopForm(undefined)
+    setOutsidePicking(undefined)
     setCollapsed(false)
   }, [])
 
@@ -272,6 +288,8 @@ export function App() {
   }, [editor, collapsed, undo, help, back, cancel, platformRequest, !!stopForm])
 
   function create(from?: string) {
+    setSelectedItineraryId(undefined)
+    setOutsidePicking(undefined)
     setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
@@ -281,6 +299,7 @@ export function App() {
         customName: '',
         type: from && getStop(from).hasTram ? 'tram' : 'bus',
         direction: 'bidirectional',
+        serviceSchedule: newServiceSchedule(true),
         vehicleCount: 2,
         stopIds: from ? [from] : [],
         legs: [],
@@ -290,6 +309,8 @@ export function App() {
   }
 
   function edit(r: TransitRoute) {
+    setSelectedItineraryId(undefined)
+    setOutsidePicking(undefined)
     setPreviewReturn(false)
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
@@ -308,8 +329,41 @@ export function App() {
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
-    if (showingReturn) appendReturnStop(id, fromSearch)
+    if (selectedItinerary) appendItineraryStop(id, fromSearch)
+    else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)
+  }
+
+  function appendItineraryStop(id: string, focus = false, errorPrefix = '') {
+    if (!draft || !selectedItinerary || !draft.itineraries) return false
+    const stop = getStop(id)
+    if (!stop || stop.hasTram !== (draft.type === 'tram')) { message(`${errorPrefix}Выберите остановку для этого вида транспорта.`); return false }
+    if (selectedItinerary.outside && !selectedItinerary.outside.entry) { message('Добавьте точку возвращения или завершите рейс за картой'); return false }
+    if (selectedItinerary.stopIds.at(-1) === id) { message('Эта остановка уже выбрана последней'); return false }
+    const base = itineraryDraft(draft, selectedItinerary)
+    const next = changeStops(base, [...selectedItinerary.stopIds, id])
+    const candidate = { ...base, ...next }
+    const item = { ...selectedItinerary, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms }
+    const result = selectedItinerary.outside ? itineraryGeometry(draft, item) : computeGeometry(candidate)
+    if (result.error) { message(errorPrefix + result.error); return false }
+    update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
+    if (focus) camera.focus(stop, Math.max(0.35, camera.view.zoom))
+    return true
+  }
+
+  function placeOutside(point: Point) {
+    if (!draft || !selectedItinerary || !draft.itineraries || !outsidePicking) return
+    const snapped = snapStopPosition(point, draft.type === 'tram', camera.view.zoom)
+    const via = snapped && stopAttachmentPoint(snapped, draft.type === 'tram')
+    if (!via) return message('Выберите точку на ближайшей дороге или рельсах')
+    const existing = selectedItinerary.outside
+    const outside = outsidePicking === 'exit'
+      ? { afterStop: selectedItinerary.stopIds.length - 1, exit: via, name: existing?.name ?? '', minutes: existing?.minutes ?? 10 }
+      : existing ? { ...existing, entry: via } : undefined
+    if (!outside || outside.afterStop < 0) return message('Сначала добавьте остановку рейса')
+    update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, outside } : t) }, true)
+    setOutsidePicking(undefined)
+    message(outsidePicking === 'exit' ? 'Точка выезда добавлена' : 'Точка возвращения добавлена; выберите следующую остановку')
   }
 
   function appendReturnStop(id: string, focus = false, errorPrefix = '') {
@@ -375,6 +429,20 @@ export function App() {
       (backward != null && !options.some((p) => p.node === backward))
     )
       return message('Платформа не относится к выбранной остановке')
+    if (platformRequest.itineraryId && platformRequest.index != null && draft.itineraries) {
+      const itinerary = draft.itineraries.find(t => t.id === platformRequest.itineraryId)
+      if (!itinerary) return
+      const ids = [...itinerary.stopIds]
+      ids[platformRequest.index] = id
+      const next = changeStops(itineraryDraft(draft, itinerary), ids)
+      next.platforms[platformRequest.index] = forward
+      const g = computeGeometry({ ...itineraryDraft(draft, itinerary), ...next })
+      if (g.error) return message(g.error)
+      update({ itineraries: draft.itineraries.map(t => t.id === itinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
+      setPlatformRequest(undefined)
+      setPlatformPreview(undefined)
+      return
+    }
     if (platformRequest.returnOnly && platformRequest.index != null) {
       const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
       const choices = draft.returnStopPlatforms ?? ids.map((stopId) => {
@@ -470,10 +538,10 @@ export function App() {
     setStopForm(undefined)
     setCollapsed(false)
     if (id) {
-      setRoutes((all) => all.map((r) => ((r.data.stopIds.includes(id) || r.data.returnStopIds?.includes(id)) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
+      setRoutes((all) => all.map((r) => ((r.data.stopIds.includes(id) || r.data.returnStopIds?.includes(id) || r.data.itineraries?.some(t => t.stopIds.includes(id))) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
       message('Изменения остановки сохранены')
     } else if (draft && stopCompatible) {
-      if (showingReturn ? appendReturnStop(custom.id, false, 'Остановка сохранена, но не добавлена. ') : appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
+      if (selectedItinerary ? appendItineraryStop(custom.id, false, 'Остановка сохранена, но не добавлена. ') : showingReturn ? appendReturnStop(custom.id, false, 'Остановка сохранена, но не добавлена. ') : appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
         message(`«${custom.name}» добавлена в маршрут`)
     } else {
       if (!draft) {
@@ -486,7 +554,7 @@ export function App() {
 
   function deleteSelectedStop() {
     if (!stop || !isCustomStop(stop)) return
-    if (routes.some((r) => (r.data.stopIds.includes(stop.id) || r.data.returnStopIds?.includes(stop.id))) || draft?.stopIds.includes(stop.id) || draft?.returnStopIds?.includes(stop.id)) {
+    if (routes.some((r) => (r.data.stopIds.includes(stop.id) || r.data.returnStopIds?.includes(stop.id) || r.data.itineraries?.some(t => t.stopIds.includes(stop.id)))) || draft?.stopIds.includes(stop.id) || draft?.returnStopIds?.includes(stop.id) || draft?.itineraries?.some(t => t.stopIds.includes(stop.id))) {
       message('Сначала удалите остановку из маршрутов, в которых она используется.')
       return
     }
@@ -521,7 +589,7 @@ export function App() {
     setCollapsed(false)
     if (!r.data.visible) toggleVisibility(r.data.id)
     setSelection({ routeId: r.data.id })
-    if (fit) camera.fit([...r.forward.geometry.points, ...(r.backward?.geometry.points || [])])
+    if (fit) camera.fit(r.compiledItineraries ? r.compiledItineraries.flatMap(i => i.trip.geometry.points) : [...r.forward.geometry.points, ...(r.backward?.geometry.points || [])])
   }
 
   function chooseVehicle(v?: Vehicle) {
@@ -573,6 +641,12 @@ export function App() {
     setRoutes((list) =>
       list.map((r) => (r.data.id === id ? { ...r, data: { ...r.data, visible: !r.data.visible } } : r))
     )
+  }
+
+  function toggleVehicles(id: string) {
+    setRoutes((list) => list.map((r) => r.data.id === id ? { ...r, data: { ...r.data, vehiclesVisible: r.data.vehiclesVisible === false } } : r))
+    setFollowing(false)
+    setSelection((current) => current.routeId === id ? { ...current, vehicleId: undefined } : current)
   }
 
   function locate() {
@@ -737,7 +811,7 @@ export function App() {
             <PlatformPicker
               key={`${platformRequest.stopId}:${platformRequest.index}`}
               request={platformRequest}
-              draft={platformRequest.returnOnly && !draft.returnStopPlatforms ? { ...draft, returnStopPlatforms: (draft.returnStopIds ?? [...draft.stopIds].reverse()).map((id) => { const i = draft.stopIds.indexOf(id); return i < 0 ? null : draft.returnPlatforms?.[i] ?? null }) } : draft}
+              draft={platformRequest.itineraryId && selectedItinerary ? itineraryDraft(draft, selectedItinerary) : platformRequest.returnOnly && !draft.returnStopPlatforms ? { ...draft, returnStopPlatforms: (draft.returnStopIds ?? [...draft.stopIds].reverse()).map((id) => { const i = draft.stopIds.indexOf(id); return i < 0 ? null : draft.returnPlatforms?.[i] ?? null }) } : draft}
               preview={platformPreview}
               onPreview={actions.previewPlatform}
               onApply={actions.applyPlatform}
@@ -755,6 +829,12 @@ export function App() {
               geometry={geometry}
               returnGeometry={returnGeometry}
               previewReturn={showingReturn}
+              selectedItineraryId={selectedItinerary?.id}
+              onSelectItinerary={(id) => { setSelectedItineraryId(id); setOutsidePicking(undefined) }}
+              outsidePicking={outsidePicking}
+              onPickOutside={setOutsidePicking}
+              onItineraryFocus={(index) => { if (selectedItinerary) camera.focus(platformPosition(selectedItinerary.stopIds[index], selectedItinerary.platforms?.[index] ?? mapGeometry?.platforms[index])) }}
+              onItineraryPlatforms={(index) => { if (!selectedItinerary) return; const id = selectedItinerary.stopIds[index]; setPlatformRequest({ stopId: id, index, itineraryId: selectedItinerary.id }); setPlatformPreview(undefined); if (lowPower) camera.focus(getStop(id), camera.view.zoom); else camera.fit(platformsAt(id).slice(0, 12), true) }}
               onPreviewDirection={actions.switchPreview}
               onUpdate={actions.update}
               onSave={actions.launch}
@@ -789,6 +869,7 @@ export function App() {
               vehicle={vehicle}
               following={following}
               onToggleFollow={actions.toggleFollow}
+              onToggleVehicles={() => toggleVehicles(route.data.id)}
               onStop={actions.searchStop}
               onVehicle={actions.chooseVehicle}
               onEdit={actions.editCurrent}
@@ -881,10 +962,12 @@ export function App() {
                 snapped: stopPoint,
                 onPlace: stopLocked ? undefined : placeStop,
               }
-            : undefined
+            : outsidePicking && draft ? { tram: draft.type === 'tram', onPlace: placeOutside } : undefined
         }
+        boundaryPoints={selectedItinerary?.outside ? [{ point: selectedItinerary.outside.exit, label: selectedItinerary.outside.name || 'Выезд' }, ...(selectedItinerary.outside.entry ? [{ point: selectedItinerary.outside.entry, label: 'Возвращение' }] : [])] : undefined}
         draft={mapDraft}
         geometry={mapGeometry}
+        readOnlyPreview={!!selectedItinerary?.outside}
         lowPower={lowPower}
         onMove={(c) => {
           setFollowing(false)
@@ -897,7 +980,7 @@ export function App() {
         onBlank={() => {
           if (!editor && (route || stop)) back()
         }}
-        onEditLegs={(legs) => update(showingReturn ? { returnLegs: legs } : { legs }, true)}
+        onEditLegs={(legs) => update(selectedItinerary && draft?.itineraries ? { itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, legs } : t) } : showingReturn ? { returnLegs: legs } : { legs }, true)}
         onRoutingBusy={setRoutingBusy}
       />
       {toast && (

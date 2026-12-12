@@ -77,7 +77,7 @@ export function Catalog({
           (!key ||
             normalize(r.data.number).includes(key) ||
             normalize(r.name).includes(key) ||
-            [...r.data.stopIds, ...(r.data.returnStopIds ?? [])].some((id) => normalize(getStop(id).name).includes(key)))
+            [...r.data.stopIds, ...(r.data.returnStopIds ?? []), ...(r.data.itineraries?.flatMap(t => t.stopIds) ?? [])].some((id) => normalize(getStop(id).name).includes(key)))
         )
       }),
     [query, routes, filter]
@@ -352,6 +352,7 @@ interface RouteProps {
   onStop: (id: string) => void
   onVehicle: (vehicle?: Vehicle) => void
   onToggleFollow: () => void
+  onToggleVehicles: () => void
   onEdit: () => void
   onDelete: () => void
 }
@@ -363,6 +364,7 @@ export function RoutePanel({
   onStop,
   onVehicle,
   onToggleFollow,
+  onToggleVehicles,
   onDelete,
   onEdit,
   onBack,
@@ -371,7 +373,8 @@ export function RoutePanel({
   const { data } = r,
     meta = routeAppearance(data)
   const [showReturn, setShowReturn] = useState(false)
-  const trip = vehicle?.trip || (showReturn && r.backward ? r.backward : r.forward)
+  const [itineraryIndex, setItineraryIndex] = useState(0)
+  const trip = vehicle?.trip || r.compiledItineraries?.[Math.min(itineraryIndex, r.compiledItineraries.length - 1)]?.trip || (showReturn && r.backward ? r.backward : r.forward)
   const stops = trip.geometry.stopIds
   const fleet = vehicles.filter((v) => v.route === r)
   return (
@@ -395,11 +398,23 @@ export function RoutePanel({
             </div>
             {data.category && (
               <div className="subtle mt-1">
-                {CATEGORIES[data.category].label}{data.category !== 'suburban' && ` · сектор ${data.sector}`}
+                {CATEGORIES[data.category].label}{data.category !== 'suburban' && data.category !== 'night' && data.category !== 'aeroexpress' && ` · сектор ${data.sector}`}
               </div>
             )}
           </div>
         </div>
+        {r.compiledItineraries?.[Math.min(itineraryIndex, r.compiledItineraries.length - 1)]?.definition.outside && !vehicle && <p className="trip-description">За картой: {r.compiledItineraries[Math.min(itineraryIndex, r.compiledItineraries.length - 1)].definition.outside?.name || 'без названия'} · {r.compiledItineraries[Math.min(itineraryIndex, r.compiledItineraries.length - 1)].definition.outside?.minutes} мин</p>}
+        {data.externalSection && <p className="trip-description">За картой: {data.externalSection.name || (data.externalSection.kind === 'terminal' ? 'конечная' : 'выезд и возвращение')} · {data.externalSection.minutes} мин</p>}
+        {(data.operator || data.description) && <div className="route-metadata">
+          {data.operator && <p><strong>Предприятие:</strong> {data.operator}</p>}
+          {data.description && <p>{data.description}</p>}
+        </div>}
+        {!vehicle && r.compiledItineraries?.[Math.min(itineraryIndex, r.compiledItineraries.length - 1)]?.definition.description && <p className="trip-description">{TRANSPORT_META[data.type].label} {data.number} · {r.compiledItineraries[Math.min(itineraryIndex, r.compiledItineraries.length - 1)].definition.description}</p>}
+        {vehicle?.serviceDescription && <p className="trip-description">{TRANSPORT_META[data.type].label} {data.number} · {vehicle.serviceDescription}</p>}
+        {!r.compiledItineraries && !vehicle?.serviceDescription && (trip === r.backward ? data.returnDescription : data.forwardDescription) && <p className="trip-description">
+          {TRANSPORT_META[data.type].label} {data.number} · {trip === r.backward ? data.returnDescription : data.forwardDescription}
+        </p>}
+        <button className="link-button" onClick={onToggleVehicles} aria-pressed={data.vehiclesVisible !== false}>{data.vehiclesVisible === false ? "Показать машины на карте" : "Скрыть машины на карте"}</button>
         <h3 className="flex items-center gap-2 mt-6 mb-2.5">
           <Radio size={17} color={meta.color} />
           На линии: {fleet.length}
@@ -419,7 +434,7 @@ export function RoutePanel({
         {vehicle && (
           <div className="vehicle-status">
             <div className="flex items-center justify-between gap-3">
-              <strong>{vehicle.standing ? 'На остановке' : `В пути · ${vehicle.kph} км/ч`}</strong>
+              <strong>{vehicle.hidden ? 'За пределами карты' : vehicle.standing ? 'На остановке' : `В пути · ${vehicle.kph} км/ч`}</strong>
               <button
                 className={`follow-button ${following ? 'active' : ''}`}
                 aria-pressed={following}
@@ -437,7 +452,8 @@ export function RoutePanel({
         )}
         <h3 className="mt-5 mb-2 flex items-center gap-2">
           Остановки<span className="small-count">{stops.length}</span>
-          {r.backward && !vehicle && <button className="link-button" onClick={() => setShowReturn((v) => !v)}>{showReturn ? 'Обратно' : 'Туда'} · переключить</button>}
+          {r.compiledItineraries && !vehicle && <select aria-label="Выберите рейс" value={Math.min(itineraryIndex, r.compiledItineraries.length - 1)} onChange={e => setItineraryIndex(Number(e.target.value))}>{r.compiledItineraries.map((item, i) => <option key={item.definition.id} value={i}>{item.definition.description || `Рейс ${i + 1}`}</option>)}</select>}
+          {!r.compiledItineraries && r.backward && !vehicle && <button className="link-button" onClick={() => setShowReturn((v) => !v)}>{showReturn ? 'Обратно' : 'Туда'} · переключить</button>}
         </h3>
         <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>
           {stops.map((id, i) => {

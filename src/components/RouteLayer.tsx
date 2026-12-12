@@ -7,7 +7,7 @@ const paths = new WeakMap<Geometry, { key: string; path: Path2D }>()
 function pathFor(g: Geometry) {
   let entry = paths.get(g)
   if (!entry) {
-    const key = g.points.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('')
+    const key = g.points.map((p, i) => `${i && i !== g.outside?.entryIndex ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('')
     entry = { key, path: new Path2D(key) }
     paths.set(g, entry)
   }
@@ -43,7 +43,7 @@ export const RouteLayer = memo(function RouteLayer({
         key = `${color}:${entry.key}:${faint}`
       if (drawn.has(key)) return
       drawn.add(key)
-      ctx.globalAlpha = faint ? 0.42 : 1
+      ctx.globalAlpha = 1
       ctx.strokeStyle = 'white'
       ctx.lineWidth = (active ? 10 : 7.5) / z
       ctx.stroke(entry.path)
@@ -56,6 +56,7 @@ export const RouteLayer = memo(function RouteLayer({
       let next = step / 2
       ctx.beginPath()
       for (let i = 1; i < g.points.length; i++) {
+        if (i === g.outside?.entryIndex) continue
         const a = g.points[i - 1],
           b = g.points[i],
           d = Math.hypot(b.x - a.x, b.y - a.y)
@@ -82,8 +83,13 @@ export const RouteLayer = memo(function RouteLayer({
       for (const r of routes) {
         if (!r.data.visible || (route && r !== route)) continue
         const color = routeAppearance(r.data).color
-        if (r.backward) line(reverse && route === r ? r.forward.geometry : r.backward.geometry, color, false, true)
+        if (r.compiledItineraries) {
+          for (const itinerary of r.compiledItineraries) line(itinerary.trip.geometry, color, r === route)
+          continue
+        }
+        if (r.backward) line(reverse && route === r ? r.forward.geometry : r.backward.geometry, color, r === route)
         line(reverse && route === r && r.backward ? r.backward.geometry : r.forward.geometry, color, r === route)
+
       }
   }, [view, routes, route, reverse, draft?.category, draft?.routeColor, draft?.type, !!draft, geometry])
   return <canvas ref={canvas} className="static-routes" aria-hidden="true" />
