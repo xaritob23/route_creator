@@ -1,0 +1,5 @@
+## Moscow basemap and transport graph
+
+`moscow.bin` is derived from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The database is available under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The original OSM PBF extract is provided by [BBBike](https://download.bbbike.org/osm/bbbike/Moscow/). Map features, streets, tram tracks and stop positions are extracted together. The database contains no transit schedules or preset routes.
+
+To regenerate the data, follow the commands in `tools/prepare-map.py`. The coordinates are local metres, east and south from (37.62, 55.75). Stop positions sharing a name near one another are grouped by mode, with one or more candidate vertices for each group. The road graph is a simulation, not a turn-by-turn navigation service.

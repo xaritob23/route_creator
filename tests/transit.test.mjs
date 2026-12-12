@@ -1,0 +1,110 @@
+// Run with: node --test tests/transit.test.mjs
+import assert from 'node:assert/strict'
+import { test, after } from 'node:test'
+import { createServer } from 'vite'
+
+const server = await createServer({
+  appType: 'custom',
+  logLevel: 'error',
+  server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true },
+})
+after(() => server.close())
+const db = await server.ssrLoadModule('/src/data/cityMapData.ts')
+const { computeGeometry, distance, previewVia, snapToRoad } = await server.ssrLoadModule('/src/utils/routingEngine.ts')
+const { makeRoute, stopArrivals, vehiclesAt } = await server.ssrLoadModule('/src/utils/simulation.ts')
+
+function draft(type, stopIds) {
+  return {
+    id: 'test',
+    type,
+    number: '1',
+    customName: '',
+    stopIds,
+    visible: true,
+    direction: 'bidirectional',
+    vehicleCount: 1,
+    legs: [],
+  }
+}
+
+const bus = draft('bus', ['s1253685275', 's1253685207', 's336215380'])
+const tram = draft('tram', ['t1376698052', 't1376698064', 't1376698060', 't1376698062'])
+
+test('street geometry hits actual OSM platforms in order, with a draggable detour', () => {
+  const g = computeGeometry(bus)
+  assert.ok(g.length > 900 && g.length < 1200)
+  for (const [i, id] of bus.stopIds.entries()) {
+    const position = g.points[g.stops[i]]
+    assert.ok(db.getStop(id).nodes.some((node) => distance(position, db.nodes[node]) === 0))
+  }
+  const via = snapToRoad({ x: -550, y: -351 }, false, 80)
+  assert.notEqual(db.edges[via.edgeId].kind, 6)
+  const rerouted = computeGeometry({ ...bus, legs: [[via], []] })
+  assert.ok(rerouted.length > g.length)
+  assert.ok(rerouted.points.some((p) => distance(p, via) === 0))
+  assert.equal(rerouted.sections.length, 3)
+})
+
+test('tram follows track segments, never direct links or roads', () => {
+  const track = new Set()
+  const key = (x, y, a, b) => `${x},${y},${a},${b}`
+  for (const { kind, coords: p, flags } of db.edges) {
+    if (kind !== 6) continue
+    for (let i = 2; i < p.length; i += 2) {
+      track.add(key(p[i - 2], p[i - 1], p[i], p[i + 1]))
+      if (!(flags & 64)) track.add(key(p[i], p[i + 1], p[i - 2], p[i - 1]))
+    }
+  }
+  for (const back of [false, true]) {
+    const g = computeGeometry(tram, back)
+    assert.equal(g.error, undefined)
+    for (let i = 1; i < g.points.length; i++) {
+      const a = g.points[i - 1],
+        b = g.points[i]
+      assert.ok(track.has(key(a.x, a.y, b.x, b.y)))
+    }
+  }
+  const via = snapToRoad({ x: 1120, y: 400 }, true, 500)
+  assert.equal(db.edges[via.edgeId].kind, 6)
+  assert.ok(computeGeometry({ ...bus, type: 'tram' }).error)
+  const split = computeGeometry(draft('tram', ['t1376698052', 't250557831']))
+  assert.ok(split.error)
+  assert.equal(split.points.length, 0)
+})
+
+test('dropping near the opposite tram track avoids an unnecessary turnaround', () => {
+  const line = draft('tram', ['t1376698054', 't1376698050'])
+  const drop = snapToRoad({ x: 1082, y: 436 }, true, 30)
+  const adjusted = previewVia(line, { leg: 0, index: 0, existing: false }, drop)
+  const point = adjusted.legs[0][0]
+  assert.ok(distance(drop, point) < 6)
+  assert.ok(adjusted.geometry.length < 3000)
+  assert.equal(db.edges[point.edgeId].kind, 6)
+  assert.ok(adjusted.geometry.points.includes(point))
+})
+
+test('loop returns to its departure platform; vehicle count is exact', () => {
+  for (const example of [bus, tram]) {
+    const r = makeRoute({ ...example, direction: 'loop', vehicleCount: 3 }, 0)
+    const g = r.forward.geometry
+    assert.deepEqual(g.points[0], g.points.at(-1))
+    assert.equal(vehiclesAt(r, 0).length, 3)
+    assert.equal(vehiclesAt(makeRoute(example, 0), 0).length, 1)
+  }
+})
+
+test('bus cruises at 24 km/h and waits 14 seconds at a stop; ETA matches motion', () => {
+  const r = makeRoute(bus, 0)
+  const { forward: trip } = r
+  const offset = (1 - 0.22) * r.cycle
+  const at = (seconds) => vehiclesAt(r, offset + seconds)[0]
+  assert.ok(distance(at(10), at(11)) <= 24 / 3.6 + 1e-6)
+  assert.equal(at(10).kph, 24)
+  const t = trip.arrivals[1]
+  assert.equal(at(t + 1).kph, 0)
+  assert.equal(at(t + 13.99).standing, true)
+  assert.equal(at(t + 14.01).standing, false)
+  const eta = stopArrivals(bus.stopIds[1], [r], [at(t - 8)])[0].times[0]
+  assert.ok(Math.abs(eta - 8) < 1e-6)
+})

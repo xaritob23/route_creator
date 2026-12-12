@@ -1,0 +1,405 @@
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Eye,
+  EyeOff,
+  LocateFixed,
+  MapPin,
+  Navigation2,
+  Pencil,
+  Plus,
+  Radio,
+  Trash2,
+} from 'lucide-react'
+import { useMemo, useState } from 'react'
+import logo from '../assets/mark.svg?inline'
+import illustration from '../assets/transit.webp'
+import { getStop, info } from '../data/cityMapData'
+import {
+  TRANSPORT_META,
+  TRANSPORT_ORDER,
+  type Point,
+  type TransitRoute,
+  type TransitStop,
+  type TransportType,
+  type Vehicle,
+} from '../types/transit'
+import { arrivalText, formatDistance, minutes, stopArrivals, stopsText } from '../utils/simulation'
+import { RouteBadge, TransportGlyph } from './TransportIcons'
+import { findStops, normalize, SearchField, StopResults } from './Search'
+
+interface CatalogProps {
+  routes: TransitRoute[]
+  center: Point
+  onArea: (p?: Point) => void
+  onSelect: (r: TransitRoute) => void
+  onCreate: () => void
+  onStop: (id: string) => void
+  onHelp: () => void
+  onToggle: (id: string) => void
+  onEdit: (r: TransitRoute) => void
+}
+
+export function Catalog({
+  routes,
+  center,
+  onArea,
+  onSelect,
+  onCreate,
+  onStop,
+  onHelp,
+  onToggle,
+  onEdit,
+}: CatalogProps) {
+  const [district, setDistrict] = useState(false)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<TransportType | ''>('')
+  const stops = useMemo(() => findStops(query, center), [query, center])
+  const filtered = useMemo(
+    () =>
+      routes.filter((r) => {
+        const key = normalize(query)
+        return (
+          (!filter || r.data.type === filter) &&
+          (!key ||
+            normalize(r.data.number).includes(key) ||
+            normalize(r.name).includes(key) ||
+            r.data.stopIds.some((id) => normalize(getStop(id).name).includes(key)))
+        )
+      }),
+    [query, routes, filter]
+  )
+
+  if (district) {
+    const matching = info.districts.filter(([, , name]) => normalize(name).includes(normalize(query)))
+    const exit = () => {
+      setDistrict(false)
+      setQuery('')
+    }
+    const show = (p?: Point) => {
+      exit()
+      onArea(p)
+    }
+    return (
+      <>
+        <div className="panel-head">
+          <button className="icon-button" aria-label="Закрыть районы" onClick={exit}>
+            <ArrowLeft />
+          </button>
+          <h2>Районы Москвы</h2>
+        </div>
+        <div className="px-panel mb-3">
+          <SearchField
+            placeholder="Найти район"
+            query={query}
+            setQuery={setQuery}
+            onEnter={() => {
+              if (matching.length) show({ x: matching[0][0], y: matching[0][1] })
+            }}
+          />
+        </div>
+        <div className="scroll-body px-panel pb-4">
+          {!query && (
+            <button className="list-row district-row" onClick={() => show()}>
+              <LocateFixed size={19} />
+              Центр Москвы
+            </button>
+          )}
+          {matching.map(([x, y, name]) => (
+            <button className="list-row district-row" key={`${x}-${y}`} onClick={() => show({ x, y })}>
+              <MapPin size={18} className="muted" />
+              {name}
+            </button>
+          ))}
+          {!matching.length && <p className="message">Районы не найдены</p>}
+        </div>
+      </>
+    )
+  }
+
+  const empty = !routes.length && !query
+  return (
+    <>
+      <div className="catalog-head px-panel">
+        <div className="brand-row flex items-center justify-between gap-3">
+          <h1 className="flex items-center">
+            <img src={logo} alt="" width="41" height="41" />
+            Транспорт
+          </h1>
+          <button
+            className="city-picker"
+            title="Перейти к району Москвы"
+            onClick={() => {
+              setQuery('')
+              setDistrict(true)
+            }}
+          >
+            <MapPin size={17} strokeWidth={2.1} />
+            <span>Москва</span>
+            <ChevronDown size={14} strokeWidth={2.2} />
+          </button>
+        </div>
+        <SearchField
+          placeholder="Поиск остановок и маршрутов"
+          query={query}
+          setQuery={setQuery}
+          onEnter={() => {
+            if (stops.length) onStop(stops[0].id)
+            else if (filtered.length) onSelect(filtered[0])
+          }}
+        />
+      </div>
+      {empty ? (
+        <div className="empty-state px-panel">
+          <img className="empty-art" src={illustration} width={226} height={140} alt="" draggable={false} />
+          <div>
+            <h2>Маршрутов пока нет</h2>
+            <p>Выбирайте остановки на карте и запускайте свой транспорт по городу</p>
+          </div>
+        </div>
+      ) : (
+        <div className="scroll-body catalog-list px-panel">
+          {!!stops.length && (
+            <>
+              <h3>Остановки</h3>
+              <StopResults stops={stops} onChoose={onStop} center={center} />
+            </>
+          )}
+          {!!routes.length && (
+            <div className="flex items-center justify-between mt-4 mb-2">
+              <h3 className="flex items-center gap-2">
+                Мои маршруты <span className="small-count">{filtered.length}</span>
+              </h3>
+              {routes.length > 1 && (
+                <label className="select-link">
+                  {filter ? TRANSPORT_META[filter].label : 'Все виды'}
+                  <ChevronDown size={15} />
+                  <select
+                    aria-label="Фильтр транспорта"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value as TransportType | '')}
+                  >
+                    <option value="">Все виды</option>
+                    {TRANSPORT_ORDER.map((t) => (
+                      <option value={t} key={t}>
+                        {TRANSPORT_META[t].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+          {filtered.map((r) => (
+            <div key={r.data.id} className={`list-row route-row ${r.data.visible ? '' : 'dimmed'}`}>
+              <button className="flex gap-3 flex-1 min-w-0 items-start text-left" onClick={() => onSelect(r)}>
+                <RouteBadge type={r.data.type} number={r.data.number} />
+                <span className="min-w-0">
+                  <strong className="line-clamp-2">{r.name}</strong>
+                  <small>
+                    {stopsText(r.data.stopIds.length)} · {formatDistance(r.forward.geometry.length)}
+                  </small>
+                </span>
+              </button>
+              <button className="icon-button mini" title="Редактировать маршрут" onClick={() => onEdit(r)}>
+                <Pencil size={16} />
+              </button>
+              <button
+                className="icon-button mini"
+                title={r.data.visible ? 'Скрыть маршрут' : 'Показать маршрут'}
+                onClick={() => onToggle(r.data.id)}
+              >
+                {r.data.visible ? <Eye size={18} /> : <EyeOff size={18} />}
+              </button>
+            </div>
+          ))}
+          {!filtered.length && !stops.length && <p className="message">Ничего не найдено</p>}
+        </div>
+      )}
+      <div className={`catalog-actions px-panel ${empty ? '' : 'with-routes'}`}>
+        <button className="primary-button" onClick={onCreate}>
+          <Plus size={21} strokeWidth={2.3} />
+          Создать маршрут
+        </button>
+        <button className="help-link" onClick={onHelp}>
+          <CircleHelp size={17} />
+          Как это работает
+        </button>
+      </div>
+    </>
+  )
+}
+
+interface StopProps {
+  stop: TransitStop
+  routes: TransitRoute[]
+  vehicles: Vehicle[]
+  onBack: () => void
+  onRoute: (route: TransitRoute) => void
+  onCreate: () => void
+}
+
+export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate }: StopProps) {
+  const arrivals = stopArrivals(stop.id, routes, vehicles)
+  return (
+    <>
+      <div className="panel-head">
+        <button onClick={onBack} className="back-button">
+          <ArrowLeft size={20} />
+          Мои маршруты
+        </button>
+      </div>
+      <div className="scroll-body px-panel">
+        <div className="flex items-start gap-3 pb-5">
+          <span className={`stop-symbol big ${stop.hasTram ? 'tram' : ''}`}>
+            <TransportGlyph type={stop.hasTram ? 'tram' : 'bus'} size={24} />
+          </span>
+          <div className="min-w-0">
+            <div className="subtle mb-1">{stop.hasTram ? 'Трамвайная остановка' : 'Остановка'}</div>
+            <h2>{stop.name}</h2>
+          </div>
+        </div>
+        <div className="border-t border-black/8 pt-4 pb-2">
+          <h3>Ближайшее прибытие</h3>
+          {arrivals.length ? (
+            arrivals.map(({ route: r, to, times }, i) => (
+              <button className="list-row" key={`${r.data.id}-${i}`} onClick={() => onRoute(r)}>
+                <RouteBadge type={r.data.type} number={r.data.number} />
+                <strong className="flex-1 min-w-0 truncate">{to}</strong>
+                <div className="arrival-time">
+                  {arrivalText(times[0])}
+                  {!!times[1] && <small>Затем {minutes(times[1])}</small>}
+                </div>
+              </button>
+            ))
+          ) : (
+            <p className="subtle leading-relaxed mt-2">Здесь пока не останавливается ваш транспорт.</p>
+          )}
+        </div>
+      </div>
+      <div className="panel-footer">
+        <button className="primary-button" onClick={onCreate}>
+          <Plus size={20} />
+          Начать маршрут отсюда
+        </button>
+      </div>
+    </>
+  )
+}
+
+interface RouteProps {
+  route: TransitRoute
+  vehicles: Vehicle[]
+  vehicle?: Vehicle
+  following: boolean
+  onBack: () => void
+  onStop: (id: string) => void
+  onVehicle: (vehicle?: Vehicle) => void
+  onToggleFollow: () => void
+  onEdit: () => void
+  onDelete: () => void
+}
+
+export function RoutePanel({
+  route: r,
+  vehicles,
+  vehicle,
+  onStop,
+  onVehicle,
+  onToggleFollow,
+  onDelete,
+  onEdit,
+  onBack,
+  following,
+}: RouteProps) {
+  const { data } = r,
+    meta = TRANSPORT_META[data.type]
+  const trip = vehicle?.trip || r.forward
+  const stops = trip.geometry.stopIds
+  const fleet = vehicles.filter((v) => v.route === r)
+  return (
+    <>
+      <div className="panel-head">
+        <button onClick={onBack} className="back-button">
+          <ArrowLeft size={20} />
+          Мои маршруты
+        </button>
+        <button className="icon-button danger ml-auto" title="Удалить маршрут" onClick={onDelete}>
+          <Trash2 size={19} />
+        </button>
+      </div>
+      <div className="scroll-body px-panel">
+        <div className="flex items-start gap-3">
+          <RouteBadge type={data.type} number={data.number} />
+          <div className="min-w-0">
+            <h2 className="route-name">{r.name}</h2>
+            <div className="subtle mt-1.5">
+              {meta.label} · {formatDistance(trip.geometry.length)} · {minutes(trip.duration - trip.dwell)}
+            </div>
+          </div>
+        </div>
+        <h3 className="flex items-center gap-2 mt-6 mb-2.5">
+          <Radio size={17} color={meta.color} />
+          На линии: {fleet.length}
+        </h3>
+        <div className="fleet-list">
+          {fleet.map((v) => (
+            <button
+              className={v.id === vehicle?.id ? 'active' : ''}
+              key={v.id}
+              onClick={() => onVehicle(vehicle?.id === v.id ? undefined : v)}
+            >
+              <TransportGlyph type={data.type} size={16} />
+              Борт {v.number}
+            </button>
+          ))}
+        </div>
+        {vehicle && (
+          <div className="vehicle-status">
+            <div className="flex items-center justify-between gap-3">
+              <strong>{vehicle.standing ? 'На остановке' : `В пути · ${vehicle.kph} км/ч`}</strong>
+              <button
+                className={`follow-button ${following ? 'active' : ''}`}
+                aria-pressed={following}
+                onClick={onToggleFollow}
+              >
+                <Navigation2 size={15} />
+                {following ? 'Не следить' : 'Следить'}
+              </button>
+            </div>
+            <p>
+              {vehicle.standing ? '' : 'Далее: '}
+              {getStop(stops[vehicle.segment]).name}
+            </p>
+          </div>
+        )}
+        <h3 className="mt-5 mb-2 flex items-center gap-2">
+          Остановки<span className="small-count">{data.stopIds.length}</span>
+        </h3>
+        <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>
+          {stops.map((id, i) => {
+            const passed = vehicle && i < vehicle.segment
+            return (
+              <button className={`itinerary-row ${passed ? 'past' : ''}`} key={i} onClick={() => onStop(id)}>
+                <span>{getStop(id).name}</span>
+                {vehicle && !passed ? (
+                  <span className="arrival-time">{arrivalText(trip.arrivals[i] - vehicle.phase)}</span>
+                ) : (
+                  <ChevronRight size={16} className="muted shrink-0" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="panel-footer divided">
+        <button className="secondary-button" onClick={onEdit}>
+          <Pencil size={18} />
+          Изменить маршрут
+        </button>
+      </div>
+    </>
+  )
+}
