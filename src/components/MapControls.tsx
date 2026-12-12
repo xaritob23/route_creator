@@ -48,6 +48,7 @@ interface ControlsProps {
 
 const options = [
   ['stops', 'Остановки', MapPin],
+  ['routes', 'Линии маршрутов', Route],
   ['rails', 'Трамвайные пути', TrainTrack],
   ['names', 'Названия остановок', Type],
   ['numbers', 'Номера маршрутов', Route],

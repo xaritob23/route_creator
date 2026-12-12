@@ -6,7 +6,7 @@ import { formatDistance } from '../utils/simulation'
 import { distance } from '../utils/routingEngine'
 import type { RouteDraft } from '../types/transit'
 
-export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean }
+export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean; itineraryId?: string }
 
 export function PlatformPicker({
   request,

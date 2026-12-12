@@ -108,7 +108,7 @@ export const VehicleLayer = memo(function VehicleLayer({
   // One canvas instead of one moving SVG/filter/compositor layer per vehicle.
   useEffect(() => {
     const fleet = routes
-      .filter((r) => r.data.visible)
+      .filter((r) => r.data.visible && r.data.vehiclesVisible !== false)
       .map((route) => {
         const meta = routeAppearance(route.data)
         const label = document.createElement('canvas')
@@ -145,7 +145,7 @@ export const VehicleLayer = memo(function VehicleLayer({
         (v !== oldView ||
           selectedId !== oldSelected ||
           numbers !== oldNumbers ||
-          (clock.running && t - last >= 1000 / (localStorage.getItem('transit-low-power') === '1' ? 12 : 30)) ||
+          ((clock.running || fleet.some(({ route }) => route.data.serviceSchedule?.clock === 'real')) && t - last >= 1000 / (localStorage.getItem('transit-low-power') === '1' ? 12 : 30)) ||
           last === -Infinity)
       ) {
         oldView = v
@@ -158,6 +158,7 @@ export const VehicleLayer = memo(function VehicleLayer({
         ctx.textBaseline = 'middle'
         for (const { route, meta, icon, label } of fleet) {
           for (const vehicle of vehiclesAt(route, clock.now())) {
+            if (vehicle.hidden) continue
             const p = toScreen(v, vehicle)
             if (vehicle.id === followingId && t - lastFollow > 85) {
               lastFollow = t
@@ -196,7 +197,7 @@ export const VehicleLayer = memo(function VehicleLayer({
       ref={canvas}
       className="vehicle-canvas"
       aria-hidden="true"
-      data-fleet={routes.reduce((n, r) => n + (r.data.visible ? r.data.vehicleCount : 0), 0)}
+      data-fleet={routes.reduce((n, r) => n + (r.data.visible && r.data.vehiclesVisible !== false ? r.data.vehicleCount : 0), 0)}
     />
   )
 })

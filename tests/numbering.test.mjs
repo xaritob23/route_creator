@@ -21,7 +21,7 @@ test('all nine sectors and four categories produce the requested formats', () =>
     SECTORS.map((s) => s.id),
     [1, 2, 3, 4, 5, 6, 7, 8, 9]
   )
-  for (const category of Object.keys(CATEGORIES).filter((c) => c !== 'suburban'))
+  for (const category of Object.keys(CATEGORIES).filter((c) => c !== 'suburban' && c !== 'night' && c !== 'aeroexpress'))
     for (const sector of SECTORS) {
       const result = generateNumber(category, sector.id, [], undefined, () => 0.56)
       const prefix = CATEGORIES[category].prefix
@@ -73,4 +73,28 @@ test('class colors override transport, trunk and express keep individual colors'
   const result = generateNumber('suburban', 1, [{id: 'other', number: '1442'}], undefined, () => 0.442)
   assert.equal(result.status, 'conflict')
   assert.equal(result.number, '00')
+})
+
+ test('night numbering is independent of sector, ranges from н1 to н99 and checks conflicts', () => {
+  assert.equal(generateNumber('night', 1, [], undefined, () => 0).candidate, 'н1')
+  assert.equal(generateNumber('night', 9, [], undefined, () => 0.9999).candidate, 'н99')
+  const r = generateNumber('night', 1, [{ id: 'custom', number: 'н42', category: 'night' }], undefined, () => 41.2 / 99)
+  assert.equal(r.candidate, 'н42')
+  assert.equal(r.status, 'conflict')
+  assert.equal(r.number, 'н00')
+  assert.equal(routeAppearance({ type: 'bus', category: 'night' }).textColor, 'white')
+})
+
+ test('aeroexpress uses real bus numbers, distinguishes 1195D, and is red', () => {
+  assert.equal(generateNumber('aeroexpress', 1, [], undefined, () => 0).candidate, '1185')
+  assert.equal(generateNumber('aeroexpress', 1, [], undefined, () => 0.5).candidate, '1195')
+  assert.equal(generateNumber('aeroexpress', 1, [{ id: 'a', number: '1195' }], undefined, () => 0.99).status, 'success')
+  assert.equal(generateNumber('aeroexpress', 1, [{ id: 'a', number: '1195d', category: 'aeroexpress' }], undefined, () => 0.99).status, 'conflict')
+  assert.equal(routeAppearance({ type: 'bus', category: 'aeroexpress' }).color, '#ed1c24')
+})
+
+test('night and aeroexpress ignore other categories', () => {
+  assert.equal(generateNumber('night', 1, [], undefined, () => 0).status, 'conflict')
+  assert.equal(generateNumber('night', 1, [{ id: 'a', number: '42', category: 'local' }], undefined, () => 41.2 / 99).status, 'success')
+  assert.equal(generateNumber('aeroexpress', 1, [{ id: 'a', number: '1195', category: 'suburban' }], undefined, () => 0.5).status, 'success')
 })

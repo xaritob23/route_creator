@@ -1,3 +1,4 @@
+import aeroexpressMark from '../assets/aeroexpress-mark.png'
 import { TRANSPORT_META, type TransportType } from '../types/transit'
 
 export function TransportGlyph({
@@ -71,7 +72,7 @@ export function RouteBadge({
   const meta = TRANSPORT_META[type]
   return (
     <span className={`route-badge ${color === '#ffdc33' ? 'suburban-badge' : ''}`} style={{ backgroundColor: color || meta.color, color: textColor || meta.textColor }}>
-      <TransportGlyph type={type} size={18} />
+      {color === '#ed1c24' ? <img src={aeroexpressMark} width={19} height={19} alt="" style={{objectFit: 'contain', background: 'white', borderRadius: '50%'}} /> : <TransportGlyph type={type} size={18} />}
       {number}
     </span>
   )

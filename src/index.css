@@ -515,3 +515,24 @@
 .direction-preview button { border: 1px solid #d9dde2; border-radius: 8px; padding: 6px 10px; color: #333; }
 .direction-preview button[aria-pressed="true"] { background: #222a34; border-color: #222a34; color: #fff; }
 .clear-routes { color: #c83f3f; white-space: nowrap; }
+.route-fields .route-wide { grid-column: 1 / -1; }
+.route-fields textarea, .trip-description-field input { width: 100%; border-radius: 12px; background: #f2f3f5; color: var(--ink); font-size: 14px; padding: 10px 12px; }
+.route-fields textarea { resize: vertical; min-height: 72px; }
+.trip-description-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; color: #747880; font-size: 12.5px; }
+.route-metadata, .trip-description { margin-top: 14px; font-size: 13px; line-height: 1.45; color: #626872; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.schedule-trip { border: 1px solid #dce3ea; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.schedule-trip .trip-description-field { margin-top: 8px; }
+.compact-panel { border: 1px solid #e1e5eb; border-radius: 11px; margin: 10px 0; background: #fff; }
+.compact-panel summary { cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; font-size: 13px; }
+.compact-panel summary span, .compact-hint { font-size: 12px; color: #777f8b; }
+.compact-panel-body { border-top: 1px solid #eef0f3; padding: 8px 12px 10px; }
+.compact-row { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 5px 0; }
+.compact-row strong { flex: 1; }
+.compact-row input:not([type=checkbox]), .compact-row select { min-width: 0; border: 1px solid #e2e6eb; border-radius: 7px; background: #f7f8fa; padding: 6px 8px; }
+.compact-trips { margin: 10px 0; padding: 8px 10px; border-radius: 10px; background: #f7f8fa; }
+.compact-trips input { flex: 1; background: white !important; }
+.trip-index { color: #8a919a; font-weight: 700; }
+.schedule-compact-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto auto auto; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid #f0f1f3; font-size: 12px; }
+.schedule-compact-row small { display: block; overflow: hidden; text-overflow: ellipsis; color: #7b828c; white-space: nowrap; }
+.schedule-compact-row input { width: 80px; min-width: 0; border: 1px solid #e2e6eb; border-radius: 6px; padding: 4px; font-size: 12px; }

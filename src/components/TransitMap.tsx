@@ -49,6 +49,7 @@ interface Props {
   readOnlyPreview?: boolean
   lowPower?: boolean
   stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
+  boundaryPoints?: { point: Point; label: string }[]
   onMove: (p: Camera) => void
   onStop: (id: string) => void
   onVehicle: (id: string) => void
@@ -196,7 +197,7 @@ export function TransitMap(props: Props) {
     return () => props.onRoutingBusy(false)
   }, [!!drag, solving, props.onRoutingBusy])
   const display = preview && !preview.geometry.error ? preview.geometry : geometry
-  const chosen = geometry || selectedVehicle?.trip.geometry || route?.forward.geometry
+  const chosen = geometry || selectedVehicle?.trip.geometry || route?.compiledItineraries?.[0]?.trip.geometry || route?.forward.geometry
   const circular = (draft?.direction ?? route?.data.direction) === 'loop'
   const highlighted = useMemo(() => {
     const locations = new Map<string, Point & { order: string }>()
@@ -267,9 +268,9 @@ export function TransitMap(props: Props) {
     const info = targetInfo(e.target)
     if (!draft && !info.vehicle) {
       const vehicle = routes
-        .filter((r) => r.data.visible)
+        .filter((r) => r.data.visible && r.data.vehiclesVisible !== false)
         .flatMap((r) => vehiclesAt(r, clock.now()))
-        .find((c) => distance(p, toScreen(v, c)) <= 22)
+        .find((c) => !c.hidden && distance(p, toScreen(v, c)) <= 22)
       if (vehicle) info.vehicle = vehicle.id
     }
     if (!readOnlyPreview && geometry && !info.change && !info.vehicle && (!info.stop || !highlighted.has(info.stop))) {
@@ -284,9 +285,9 @@ export function TransitMap(props: Props) {
     const info = targetInfo(e.target)
     if (!draft && !info.vehicle) {
       const hit = routes
-        .filter((r) => r.data.visible)
+        .filter((r) => r.data.visible && r.data.vehiclesVisible !== false)
         .flatMap((r) => vehiclesAt(r, clock.now()))
-        .find((c) => distance(p, toScreen(v, c)) <= 22)
+        .find((c) => !c.hidden && distance(p, toScreen(v, c)) <= 22)
       if (hit) info.vehicle = hit.id
     }
     const { stop, change, vehicle } = info
@@ -377,7 +378,7 @@ export function TransitMap(props: Props) {
       (r) =>
         r.data.visible &&
         (!route || route === r) &&
-        (hitRoute(r.forward.geometry, p, 10 / v.zoom) || (r.backward && hitRoute(r.backward.geometry, p, 10 / v.zoom)))
+        (r.compiledItineraries ? r.compiledItineraries.some(i => hitRoute(i.trip.geometry, p, 10 / v.zoom)) : (hitRoute(r.forward.geometry, p, 10 / v.zoom) || (r.backward && hitRoute(r.backward.geometry, p, 10 / v.zoom))))
     )
     if (clicked) props.onSelectRoute(clicked)
     else props.onBlank()
@@ -424,14 +425,14 @@ export function TransitMap(props: Props) {
         inert={!!stopPlacement}
         style={{ transform, width: base.width, height: base.height }}
       >
-        <RouteLayer
+        {(layers.routes || draft) && <RouteLayer
           view={base}
           routes={routes}
           route={route}
           reverse={selectedVehicle?.reverse}
           draft={draft}
           geometry={display}
-        />
+        />}
         {location && (
           <div
             className="user-position"
@@ -505,6 +506,7 @@ export function TransitMap(props: Props) {
           )}
         </div>
       )}
+      {!!props.boundaryPoints?.length && <svg className="routes-layer" width={v.width} height={v.height} aria-hidden="true" style={{ pointerEvents: 'none' }}>{props.boundaryPoints.map(({point, label}, i) => { const p = toScreen(v, point); return <g key={i}><circle cx={p.x} cy={p.y} r="7" fill="#263b56" stroke="white" strokeWidth="2"/><text x={p.x + 10} y={p.y - 8} fontSize="12" fontWeight="700" fill="#263b56" stroke="white" strokeWidth="3" paintOrder="stroke">{label}</text></g> })}</svg>}
       {!draft && (
         <VehicleLayer
           routes={routes}

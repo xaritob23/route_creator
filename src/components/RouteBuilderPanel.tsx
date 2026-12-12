@@ -17,6 +17,7 @@ import {
 import { getStop } from '../data/cityMapData'
 import {
   TRANSPORT_META,
+  MAX_VEHICLES,
   TRANSPORT_ORDER,
   isCustomStop,
   type CustomStop,
@@ -29,11 +30,28 @@ import {
 import { changeStops, changeReturnStops, returnDraft } from '../utils/routingEngine'
 import { formatDistance, minutes, schedule } from '../utils/simulation'
 import { StopSearch } from './Search'
+import { IndependentTripEditor } from './IndependentTripEditor'
+import { validItineraries } from '../utils/routeItineraries'
+import { ScheduleEditor, TripEditor } from './ScheduleEditor'
+import { newServiceTrip, validSchedule } from '../utils/scheduledService'
 import { TransportGlyph } from './TransportIcons'
 import { RouteNumberGenerator } from './RouteNumberGenerator'
 import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
 import { isPlaceholderNumber } from '../utils/numberGenerator'
 import { platformSummary, hasAlternatives, platformsAt } from '../utils/platforms'
+
+export function VehicleCountInput({ count, onChange }: { count: number; onChange: (value: number) => void }) {
+  const [value, setValue] = useState(String(count))
+  useEffect(() => setValue(String(count)), [count])
+  return <input type="number" min={1} max={MAX_VEHICLES} step={1} aria-label="Машин на линии" value={value}
+    onChange={(e) => setValue(e.target.value)}
+    onBlur={() => {
+      const n = Number(value)
+      if (value.trim() && Number.isInteger(n) && n >= 1 && n <= MAX_VEHICLES) onChange(n)
+      else setValue(String(count))
+    }}
+    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }} />
+}
 
 export function StopPositionInput({ position, min, max, name, onMove }: {
   position: number
@@ -84,6 +102,12 @@ interface BuilderProps {
   geometry: Geometry
   returnGeometry?: Geometry
   previewReturn: boolean
+  selectedItineraryId?: string
+  onSelectItinerary?: (id: string) => void
+  onItineraryFocus?: (index: number) => void
+  onItineraryPlatforms?: (index: number) => void
+  outsidePicking?: 'exit' | 'entry'
+  onPickOutside?: (kind?: 'exit' | 'entry') => void
   onPreviewDirection: (reverse: boolean) => void
   canUndo: boolean
   onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void
@@ -112,6 +136,12 @@ export function RouteBuilderPanel({
   geometry,
   returnGeometry,
   previewReturn,
+  selectedItineraryId,
+  onSelectItinerary,
+  onItineraryFocus,
+  onItineraryPlatforms,
+  outsidePicking,
+  onPickOutside,
   onPreviewDirection,
   canUndo,
   onUpdate,
@@ -130,6 +160,7 @@ export function RouteBuilderPanel({
 }: BuilderProps) {
   const [query, setQuery] = useState('')
   const [returnQuery, setReturnQuery] = useState('')
+  const [entryQuery, setEntryQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [generator, setGenerator] = useState(false)
   const listEnd = useRef<HTMLDivElement>(null)
@@ -145,9 +176,11 @@ export function RouteBuilderPanel({
     n >= 2 &&
     geometry.length > 0 &&
     !isPlaceholderNumber(number) &&
+    (draft.itineraries ? validItineraries(draft, draft.itineraries) : !draft.serviceSchedule || validSchedule(draft.serviceSchedule, direction === 'bidirectional')) &&
+    (!draft.externalSection || (direction === 'bidirectional' && Number.isFinite(draft.externalSection.minutes) && draft.externalSection.minutes > 0 && draft.externalSection.minutes <= 1440)) &&
     (direction !== 'loop' || n >= 3) &&
     (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
-      (!draft.returnStopIds || (draft.returnStopIds[0] === stopIds[n - 1] && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
+      (!draft.returnStopIds || ((!!draft.externalSection || draft.returnStopIds[0] === stopIds[n - 1]) && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
   const shownGeometry = previewReturn && returnGeometry ? returnGeometry : geometry
   const trip = schedule(shownGeometry, type)
   const move = (index: number, amount: number) => {
@@ -249,7 +282,8 @@ export function RouteBuilderPanel({
             <span className="select-field">
               <select
                 value={direction}
-                onChange={(e) => onUpdate(changeStops(draft, stopIds, e.target.value as Direction), true)}
+                disabled={!!draft.itineraries}
+                onChange={(e) => { const nextDirection = e.target.value as Direction; onUpdate({ ...changeStops(draft, stopIds, nextDirection), ...(nextDirection !== 'bidirectional' ? { externalSection: undefined } : {}), ...(draft.serviceSchedule ? { serviceSchedule: { ...draft.serviceSchedule, trips: nextDirection === 'bidirectional' ? (draft.serviceSchedule.trips.some(t => t.direction === 'backward') ? draft.serviceSchedule.trips : [...draft.serviceSchedule.trips, newServiceTrip('backward', draft.category, draft.returnDescription)]) : (draft.serviceSchedule.trips.some(t => t.direction === 'forward') ? draft.serviceSchedule.trips.filter(t => t.direction === 'forward') : [newServiceTrip('forward', draft.category, draft.forwardDescription)]) } } : {}) }, true) }}
               >
                 <option value="bidirectional">Туда и обратно</option>
                 <option value="oneway">В одну сторону</option>
@@ -259,18 +293,11 @@ export function RouteBuilderPanel({
             </span>
           </label>
           <label>
-            Машин на линии
-            <span className="select-field">
-              <select value={vehicleCount} onChange={(e) => onUpdate({ vehicleCount: +e.target.value })}>
-                {Array.from({ length: 8 }, (_, i) => (
-                  <option key={i} value={i + 1}>
-                    {i + 1}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={16} />
-            </span>
+            Машин на линии (1–{MAX_VEHICLES})
+            <VehicleCountInput count={vehicleCount} onChange={(count) => onUpdate({ vehicleCount: count })} />
           </label>
+          <label className="route-wide">Предприятие<input maxLength={120} value={draft.operator ?? ''} placeholder="Например, автобусный парк" onChange={(e) => onUpdate({ operator: e.target.value })} /></label>
+          <label className="route-wide">Описание маршрута<textarea maxLength={1000} value={draft.description ?? ''} placeholder="Дополнительная информация" onChange={(e) => onUpdate({ description: e.target.value })} /></label>
         </div>
         <button className="open-generator" onClick={() => setGenerator(true)}>
           <span className="generator-icon">
@@ -280,12 +307,27 @@ export function RouteBuilderPanel({
             <strong>Генератор «Магистраль»</strong>
             <small>
               {draft.category
-                ? `${CATEGORIES[draft.category].label}${draft.category === 'suburban' ? '' : ` · сектор ${draft.sector}`}`
+                ? `${CATEGORIES[draft.category].label}${draft.category === 'suburban' || draft.category === 'night' || draft.category === 'aeroexpress' ? '' : ` · сектор ${draft.sector}`}`
                 : 'Тип, сектор и свободный номер'}
             </small>
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
+        {n >= 2 && <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} outsidePicking={outsidePicking} onPickOutside={onPickOutside} />}
+        {!draft.itineraries && <>
+        <ScheduleEditor draft={draft} onUpdate={onUpdate} />
+        {direction === 'bidirectional' && <fieldset className="generator-section">
+          <legend>Продолжение за картой</legend>
+          <label><input type="checkbox" checked={!!draft.externalSection} onChange={(e) => onUpdate({ externalSection: e.target.checked ? { kind: 'terminal', name: '', minutes: 10 } : undefined, ...(!e.target.checked && draft.returnStopIds && n >= 2 ? changeReturnStops(draft, [stopIds[n - 1], ...returnIds.slice(1).filter((id) => id !== stopIds[n - 1])]) : {}) }, true)} /> Внешний участок после рейса туда</label>
+          {draft.externalSection && <>
+            <label className="trip-description-field">Вид продолжения
+              <select value={draft.externalSection.kind} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, kind: e.target.value as 'terminal' | 'connection' } })}><option value="terminal">Именованная конечная за картой</option><option value="connection">Выезд и возвращение в разных местах</option></select>
+            </label>
+            <label className="trip-description-field">Название вне карты (необязательно)<input value={draft.externalSection.name} maxLength={120} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, name: e.target.value } })} /></label>
+            <label className="trip-description-field">Время вне карты, минут<input type="number" min="1" max="1440" value={draft.externalSection.minutes} onChange={(e) => onUpdate({ externalSection: { ...draft.externalSection!, minutes: Number(e.target.value) } })} /></label>
+            <p className="message">Машина исчезает после последней остановки туда и возвращается на первой остановке обратно через указанное время. Выберите остановки у границы карты; при необходимости создайте свои.</p>
+          </>}
+        </fieldset>}
         {direction === 'bidirectional' && n >= 2 && (
           <div className="direction-preview" role="group" aria-label="Предпросмотр направления">
             <span>Направление:</span>
@@ -294,6 +336,9 @@ export function RouteBuilderPanel({
           </div>
         )}
         {!previewReturn && <>
+        {draft.serviceSchedule ? <TripEditor draft={draft} direction="forward" onUpdate={onUpdate} /> : <label className="trip-description-field">Описание рейса туда
+          <input maxLength={120} value={draft.forwardDescription ?? ''} placeholder="Например, от Областной больницы" onChange={(e) => onUpdate({ forwardDescription: e.target.value })} />
+        </label>}
         <div className="stop-heading">
           <h3 className="flex items-center gap-2">
             Остановки туда<span className="small-count">{n}</span>
@@ -439,6 +484,9 @@ export function RouteBuilderPanel({
         </>}
         {previewReturn && direction === 'bidirectional' && n >= 2 && (
           <section className="return-editor">
+            {draft.serviceSchedule ? <TripEditor draft={draft} direction="backward" onUpdate={onUpdate} /> : <label className="trip-description-field">Описание рейса обратно
+              <input maxLength={120} value={draft.returnDescription ?? ''} placeholder="Например, от Областной больницы" onChange={(e) => onUpdate({ returnDescription: e.target.value })} />
+            </label>}
             <div className="stop-heading">
               <h3 className="flex items-center gap-2">Обратный рейс<span className="small-count">{returnIds.length}</span></h3>
               <div className="flex items-center gap-2">
@@ -447,8 +495,9 @@ export function RouteBuilderPanel({
                 <button className="new-route-stop" aria-label="Создать свою остановку для обратного рейса" disabled={busy} onClick={onCreateStop}><MapPinPlus size={16} />Своя</button>
               </div>
             </div>
-            <p className="message">Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.</p>
-            {draft.returnStopIds && (returnIds[0] !== stopIds[n - 1] || returnIds[returnIds.length - 1] !== stopIds[0])
+            <p className="message">{draft.externalSection ? 'Первая остановка обратно — место возвращения на карту; последняя совпадает с началом рейса туда.' : 'Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.'}</p>
+            {draft.externalSection && <div><strong>Изменить место возвращения</strong><StopSearch query={entryQuery} setQuery={setEntryQuery} center={center} tram={tram} customStops={customStops} onChoose={(id) => { if (id !== returnIds[returnIds.length - 1]) { const ids = [id, ...returnIds.slice(1).filter((v) => v !== id)]; changeReturn(ids, ids.map(() => null)); setEntryQuery('') } }}><span className="message">Найдите остановку рядом с въездом. При необходимости создайте свою.</span></StopSearch></div>}
+            {draft.returnStopIds && ((!draft.externalSection && returnIds[0] !== stopIds[n - 1]) || returnIds[returnIds.length - 1] !== stopIds[0])
               ? <p className="message" role="alert">Конечные изменились. Нажмите «Как туда» и настройте обратный рейс заново.</p>
               : returnGeometry?.error ? <p className="message" role="alert">Обратный рейс: {returnGeometry.error}</p> : null}
             {returnIncompatible ? <div className="incompatible"><p>Замените остановки на подходящие для выбранного транспорта.</p><button className="secondary-button" onClick={onReturnSnap}>Заменить ближайшими</button></div> :
@@ -473,6 +522,7 @@ export function RouteBuilderPanel({
             </StopSearch>}
           </section>
         )}
+        </>}
       </div>
       <div className="panel-footer divided">
         {valid && (
