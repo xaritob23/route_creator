@@ -69,7 +69,7 @@ export function visibleStops(
 }
 
 let painter: ReturnType<typeof createLabelPainter> | undefined
-export function paintLabels(canvas: HTMLCanvasElement, v: View, markers: Marker[], names: boolean, metro: boolean) {
+export function paintLabels(canvas: HTMLCanvasElement, v: View, markers: Marker[], names: boolean, metro: boolean, pixelRatio = window.devicePixelRatio) {
   painter ??= createLabelPainter(info, images)
-  painter(canvas, v, markers, names, metro, window.devicePixelRatio)
+  painter(canvas, v, markers, names, metro, pixelRatio)
 }

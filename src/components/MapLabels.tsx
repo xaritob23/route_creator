@@ -8,20 +8,23 @@ export const MapLabels = memo(function MapLabels({
   view,
   layers,
   markers,
+  lowPower = false,
 }: {
   view: View
   layers: Layers
   markers: Marker[]
+  lowPower?: boolean
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const pixelRatio = lowPower ? 1 : window.devicePixelRatio
   const latest = useRef({
     view,
     names: layers.names,
     metro: layers.metro,
     markers,
-    pixelRatio: window.devicePixelRatio,
+    pixelRatio,
   })
-  latest.current = { view, names: layers.names, metro: layers.metro, markers, pixelRatio: window.devicePixelRatio }
+  latest.current = { view, names: layers.names, metro: layers.metro, markers, pixelRatio }
   const update = useRef(() => {})
   useEffect(() => {
     let disposed = false,
@@ -34,8 +37,8 @@ export const MapLabels = memo(function MapLabels({
       if (disposed || !pending || !ready || busy) return
       pending = false
       if (fallback) {
-        const { view, markers, names, metro } = latest.current
-        paintLabels(canvas.current!, view, markers, names, metro)
+        const { view, markers, names, metro, pixelRatio } = latest.current
+        paintLabels(canvas.current!, view, markers, names, metro, pixelRatio)
       } else {
         busy = true
         worker!.postMessage(latest.current)
@@ -98,6 +101,6 @@ export const MapLabels = memo(function MapLabels({
   useEffect(() => {
     const timer = setTimeout(() => update.current(), 30)
     return () => clearTimeout(timer)
-  }, [view, markers, layers.names, layers.metro])
+  }, [view, markers, layers.names, layers.metro, pixelRatio])
   return <canvas aria-hidden="true" ref={canvas} />
 })
