@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelLeftOpen, X } from 'lucide-react'
 import { getStop, info, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
 import { useCamera } from './map/useCamera'
-import { changeStops, computeGeometry, distance, nearestStop } from './utils/routingEngine'
+import { changeStops, changeReturnStops, computeGeometry, distance, nearestStop, returnDraft } from './utils/routingEngine'
 import { loadRoutes, makeRoute, saveRoutes, vehiclesAt } from './utils/simulation'
 import {
   isCustomStop,
@@ -141,10 +141,11 @@ export function App() {
     () => draft?.direction === 'bidirectional' && draft.stopIds.length >= 2 && (draft.returnStopIds?.length ?? draft.stopIds.length) >= 2
       ? computeGeometry(draft, true)
       : undefined,
-    [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, customStops]
+    [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, draft?.returnLegs, customStops]
   )
   const showingReturn = !!draft && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
   const mapGeometry = showingReturn ? returnGeometry : geometry
+  const mapDraft = useMemo(() => draft && (showingReturn ? returnDraft(draft) : draft), [draft, showingReturn, customStops])
 
   const message = useCallback((text: string, undo?: () => void) => setToast({ text, undo }), [])
   useLayoutEffect(() => {
@@ -307,9 +308,29 @@ export function App() {
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
-    // По умолчанию остановка добавляется сразу: платформа подбирается автоматически.
-    // Конкретную платформу пользователь может изменить позже в строке остановки.
-    appendStop(id, null, null, fromSearch)
+    if (showingReturn) appendReturnStop(id, fromSearch)
+    else appendStop(id, null, null, fromSearch)
+  }
+
+  function appendReturnStop(id: string, focus = false, errorPrefix = '') {
+    if (!draft) return false
+    const stop = getStop(id)
+    if (!stop || stop.hasTram !== (draft.type === 'tram')) {
+      message(`${errorPrefix}Выберите остановку для этого вида транспорта.`)
+      return false
+    }
+    const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
+    if (ids.length < 2) return false
+    if (id === ids[ids.length - 2] || id === ids[ids.length - 1]) {
+      message('Эта остановка уже выбрана рядом с конечной')
+      return false
+    }
+    const next = { ...draft, ...changeReturnStops(draft, [...ids.slice(0, -1), id, ids[ids.length - 1]]) }
+    const result = computeGeometry(next, true)
+    if (result.error) { message(errorPrefix + result.error); return false }
+    update(next, true)
+    if (focus) camera.focus(stop, Math.max(0.35, camera.view.zoom))
+    return true
   }
 
   function appendStop(id: string, forward: number | null, backward: number | null, focus = false, errorPrefix = '') {
@@ -362,7 +383,7 @@ export function App() {
       })
       const nextChoices = [...choices]
       nextChoices[platformRequest.index] = forward
-      const next = { ...draft, returnStopIds: ids, returnStopPlatforms: nextChoices }
+      const next = { ...draft, returnStopIds: ids, returnStopPlatforms: nextChoices, returnLegs: returnDraft(draft).legs }
       const g = computeGeometry(next, true)
       if (g.error) return message(g.error)
       update(next, true)
@@ -379,6 +400,14 @@ export function App() {
       const next = changeStops(draft, ids)
       next.platforms[index] = forward
       next.returnPlatforms[index] = backward
+      if (draft.returnStopPlatforms) {
+        const returnIds = draft.returnStopIds ?? [...draft.stopIds].reverse()
+        const returnIndex = returnIds.indexOf(draft.stopIds[index])
+        if (returnIndex >= 0) {
+          next.returnStopPlatforms = [...draft.returnStopPlatforms]
+          next.returnStopPlatforms[returnIndex] = backward
+        }
+      }
       const g = computeGeometry(next)
       if (g.error) return message(g.error)
       update(next, true)
@@ -444,7 +473,7 @@ export function App() {
       setRoutes((all) => all.map((r) => ((r.data.stopIds.includes(id) || r.data.returnStopIds?.includes(id)) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
       message('Изменения остановки сохранены')
     } else if (draft && stopCompatible) {
-      if (appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
+      if (showingReturn ? appendReturnStop(custom.id, false, 'Остановка сохранена, но не добавлена. ') : appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
         message(`«${custom.name}» добавлена в маршрут`)
     } else {
       if (!draft) {
@@ -468,10 +497,11 @@ export function App() {
     )
   }
 
-  function snapStops() {
+  function snapStops(reverse = false) {
     if (!draft) return
     const next: string[] = []
-    for (const id of draft.stopIds) {
+    const ids = reverse ? draft.returnStopIds ?? [...draft.stopIds].reverse() : draft.stopIds
+    for (const id of ids) {
       const s = getStop(id)
       const tram = draft.type === 'tram'
       const candidate = s.hasTram === tram ? s : nearestStop(s, tram)
@@ -482,7 +512,7 @@ export function App() {
       )
       if (replacement && replacement.id !== next[next.length - 1]) next.push(replacement.id)
     }
-    update(changeStops(draft, next), true)
+    update(reverse ? changeReturnStops(draft, next) : changeStops(draft, next), true)
     if (!lowPower) camera.fit(next.map(getStop))
   }
 
@@ -614,7 +644,8 @@ export function App() {
     chooseStop,
     previewPlatform,
     applyPlatform,
-    snapStops,
+    snapStops: () => snapStops(false),
+    snapReturnStops: () => snapStops(true),
     showRoute,
     edit,
     remove,
@@ -731,7 +762,9 @@ export function App() {
               canUndo={editor.undo.length > 0}
               onCancel={cancel}
               onPick={actions.searchStop}
+              onPickReturn={actions.searchStop}
               onSnap={actions.snapStops}
+              onReturnSnap={actions.snapReturnStops}
               onFocus={actions.focusStop}
               onPlatforms={actions.openPlatforms}
               onReturnFocus={actions.focusReturnStop}
@@ -850,9 +883,8 @@ export function App() {
               }
             : undefined
         }
-        draft={draft}
+        draft={mapDraft}
         geometry={mapGeometry}
-        readOnlyPreview={showingReturn}
         lowPower={lowPower}
         onMove={(c) => {
           setFollowing(false)
@@ -860,15 +892,12 @@ export function App() {
         }}
         onSelectRoute={showRoute}
         onVehicle={(id) => chooseVehicle(routes.flatMap((r) => vehiclesAt(r, clock.now())).find((v) => v.id === id))}
-        onStop={(id) => {
-          if (showingReturn) message('Это предпросмотр. Добавляйте остановки в списке обратного рейса.')
-          else chooseStop(id)
-        }}
+        onStop={chooseStop}
         message={message}
         onBlank={() => {
           if (!editor && (route || stop)) back()
         }}
-        onEditLegs={(legs) => update({ legs }, true)}
+        onEditLegs={(legs) => update(showingReturn ? { returnLegs: legs } : { legs }, true)}
         onRoutingBusy={setRoutingBusy}
       />
       {toast && (

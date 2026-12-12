@@ -209,6 +209,15 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
     return ids
   }
 
+  function remapLegs(old: string[], next: string[], legs: ViaPoint[][]): ViaPoint[][] {
+    const used = new Set<number>()
+    return next.slice(1).map((id, i) => {
+      const index = old.findIndex((s, j) => s === next[i] && old[j + 1] === id && !used.has(j))
+      if (index >= 0) used.add(index)
+      return legs[index] || []
+    })
+  }
+
   function changeStops(draft: RouteDraft, ids: string[], direction = draft.direction) {
     const old = orderedStops(draft.stopIds, draft.direction)
     const next = orderedStops(ids, direction)
@@ -231,6 +240,9 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
       legs,
       platforms: indices.map((i) => draft.platforms?.[i] ?? null),
       returnPlatforms: indices.map((i) => draft.returnPlatforms?.[i] ?? null),
+      returnLegs: draft.returnLegs && !draft.returnStopIds
+        ? remapLegs([...draft.stopIds].reverse(), [...ids].reverse(), draft.returnLegs)
+        : draft.returnLegs,
     }
   }
 
@@ -293,6 +305,36 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
     })
   }
 
+  // Convert the return trip to an ordinary one-way draft so the same map
+  // editor and routing worker can edit both directions independently.
+  function returnDraft(draft: RouteDraft, customStops: readonly CustomStop[] = []): RouteDraft {
+    const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
+    const platforms = ids.map((id, index) => {
+      const i = draft.stopIds.indexOf(id)
+      return draft.returnStopPlatforms ? draft.returnStopPlatforms[index] ?? null : (i < 0 ? null : draft.returnPlatforms?.[i] ?? null)
+    })
+    const stopIds = ids.map((id, i) => {
+      const original = stops.get(id) ?? customStops.find((s) => s.id === id)
+      const candidate = platforms[i] == null ? undefined : nodeStops.get(platforms[i]!)
+      return candidate && original && stopKey(candidate) === stopKey(original) ? candidate.id : id
+    })
+    const legs = draft.returnLegs ?? (draft.returnStopIds ? [] : Array.from({ length: Math.max(0, draft.stopIds.length - 1) }, (_, i) =>
+      [...(draft.legs[draft.stopIds.length - 2 - i] || [])].reverse().map((v) => returnVia(v, draft.type === 'tram')).filter((v): v is ViaPoint => !!v)))
+    return { ...draft, direction: 'oneway', stopIds, platforms, legs, returnStopIds: undefined, returnStopPlatforms: undefined, returnLegs: undefined }
+  }
+
+  function changeReturnStops(draft: RouteDraft, ids: string[], customStops: readonly CustomStop[] = []) {
+    const old = draft.returnStopIds ?? [...draft.stopIds].reverse()
+    const current = returnDraft(draft, customStops)
+    const used = new Set<number>()
+    const platforms = ids.map((id) => {
+      const i = old.findIndex((previous, j) => previous === id && !used.has(j))
+      if (i >= 0) used.add(i)
+      return current.platforms?.[i] ?? null
+    })
+    return { returnStopIds: ids, returnStopPlatforms: platforms, returnLegs: remapLegs(old, ids, current.legs) }
+  }
+
   function modifyVia(draft: RouteDraft, change: ViaChange, via?: ViaPoint) {
     const legs = [...draft.legs]
     const points = [...(legs[change.leg] || [])]
@@ -333,17 +375,8 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
   }
 
   function computeGeometry(draft: RouteDraft, reverse = false, customStops: readonly CustomStop[] = []): Geometry {
-    if (reverse && draft.returnStopIds) {
-      const platforms = draft.returnStopIds.map((id, index) => {
-        const i = draft.stopIds.indexOf(id)
-        return draft.returnStopPlatforms ? draft.returnStopPlatforms[index] ?? null : (i < 0 ? null : draft.returnPlatforms?.[i] ?? null)
-      })
-      const stopIds = draft.returnStopIds.map((id, i) => {
-        const original = stops.get(id) ?? customStops.find((s) => s.id === id)
-        const candidate = platforms[i] == null ? undefined : nodeStops.get(platforms[i]!)
-        return candidate && original && stopKey(candidate) === stopKey(original) ? candidate.id : id
-      })
-      return computeGeometry({ ...draft, direction: 'oneway', stopIds, legs: [], platforms, returnStopIds: undefined }, false, customStops)
+    if (reverse && draft.direction === 'bidirectional') {
+      return computeGeometry(returnDraft(draft, customStops), false, customStops)
     }
     const getStop = (id: string) => stops.get(id) ?? customStops.find((s) => s.id === id)
     const tram = draft.type === 'tram'
@@ -502,6 +535,8 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
     returnVia,
     orderedStops,
     changeStops,
+    returnDraft,
+    changeReturnStops,
     modifyVia,
     previewVia,
     computeGeometry,

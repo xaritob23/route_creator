@@ -26,7 +26,7 @@ import {
   type RouteDraft,
   type TransitRoute,
 } from '../types/transit'
-import { changeStops } from '../utils/routingEngine'
+import { changeStops, changeReturnStops, returnDraft } from '../utils/routingEngine'
 import { formatDistance, minutes, schedule } from '../utils/simulation'
 import { StopSearch } from './Search'
 import { TransportGlyph } from './TransportIcons'
@@ -34,6 +34,44 @@ import { RouteNumberGenerator } from './RouteNumberGenerator'
 import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
 import { isPlaceholderNumber } from '../utils/numberGenerator'
 import { platformSummary, hasAlternatives, platformsAt } from '../utils/platforms'
+
+export function StopPositionInput({ position, min, max, name, onMove }: {
+  position: number
+  min: number
+  max: number
+  name: string
+  onMove: (position: number) => void
+}) {
+  const [value, setValue] = useState(String(position))
+  const cancelled = useRef(false)
+  useEffect(() => setValue(String(position)), [position])
+  const locked = min >= max
+  return (
+    <input
+      className="edit-index edit-position"
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label={`Позиция остановки ${name}`}
+      title={locked ? 'Позицию этой остановки изменить нельзя' : `Позиция от ${min} до ${max}. Введите число и нажмите Enter`}
+      value={value}
+      disabled={locked}
+      style={{ width: `${Math.max(23, String(max).length * 9 + 12)}px` }}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => { if (/^\d*$/.test(event.target.value)) setValue(event.target.value) }}
+      onBlur={() => {
+        const target = Number(value)
+        setValue(String(position))
+        if (!cancelled.current && value && Number.isSafeInteger(target) && target >= min && target <= max && target !== position) onMove(target)
+        cancelled.current = false
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; event.currentTarget.blur() }
+      }}
+    />
+  )
+}
 
 interface BuilderProps {
   editing: boolean
@@ -50,6 +88,8 @@ interface BuilderProps {
   canUndo: boolean
   onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void
   onPick: (id: string) => void
+  onPickReturn: (id: string) => void
+  onReturnSnap: () => void
   onSnap: () => void
   onFocus: (index: number) => void
   onPlatforms: (index: number) => void
@@ -76,6 +116,8 @@ export function RouteBuilderPanel({
   canUndo,
   onUpdate,
   onPick,
+  onPickReturn,
+  onReturnSnap,
   onSnap,
   onFocus,
   onPlatforms,
@@ -96,6 +138,7 @@ export function RouteBuilderPanel({
     n = stopIds.length,
     tram = type === 'tram'
   const incompatible = stopIds.some((id) => getStop(id).hasTram !== tram)
+  const returnIncompatible = (draft.returnStopIds ?? stopIds).some((id) => getStop(id).hasTram !== tram)
   const valid =
     !busy &&
     !geometry.error &&
@@ -105,7 +148,8 @@ export function RouteBuilderPanel({
     (direction !== 'loop' || n >= 3) &&
     (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
       (!draft.returnStopIds || (draft.returnStopIds[0] === stopIds[n - 1] && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
-  const trip = schedule(geometry, type)
+  const shownGeometry = previewReturn && returnGeometry ? returnGeometry : geometry
+  const trip = schedule(shownGeometry, type)
   const move = (index: number, amount: number) => {
     const ids = [...stopIds]
     ids.splice(index + amount, 0, ...ids.splice(index, 1))
@@ -116,7 +160,15 @@ export function RouteBuilderPanel({
     const index = stopIds.indexOf(id)
     return index < 0 ? null : draft.returnPlatforms?.[index] ?? null
   })
-  const changeReturn = (ids: string[], choices: (number | null)[]) => onUpdate({ returnStopIds: ids, returnStopPlatforms: choices }, true)
+  const returnLegs = returnDraft(draft).legs
+  const changeReturn = (ids: string[], choices: (number | null)[]) => onUpdate({ ...changeReturnStops(draft, ids), returnStopPlatforms: choices }, true)
+  const moveReturn = (index: number, destination: number) => {
+    const ids = [...returnIds], choices = [...returnChoices]
+    ids.splice(destination, 0, ...ids.splice(index, 1))
+    choices.splice(destination, 0, ...choices.splice(index, 1))
+    changeReturn(ids, choices)
+  }
+  const resetReturnLeg = (i: number) => onUpdate({ returnLegs: returnLegs.map((leg, j) => i === j ? [] : leg) }, true)
   const resetLeg = (i: number) => onUpdate({ legs: legs.map((l, j) => (i === j ? [] : l)) }, true)
   useEffect(() => {
     if (n > 0) listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -155,7 +207,7 @@ export function RouteBuilderPanel({
                 onClick={() => {
                   if (t === type) return
                   const legs = (t === 'tram') === tram ? draft.legs : draft.legs.map(() => [])
-                  onUpdate({ type: t, legs }, true)
+                  onUpdate({ type: t, legs, returnLegs: (t === 'tram') === tram ? draft.returnLegs : draft.returnLegs?.map(() => []) }, true)
                 }}
                 aria-pressed={t === type}
               >
@@ -236,14 +288,15 @@ export function RouteBuilderPanel({
         </button>
         {direction === 'bidirectional' && n >= 2 && (
           <div className="direction-preview" role="group" aria-label="Предпросмотр направления">
-            <span>На карте:</span>
+            <span>Направление:</span>
             <button type="button" aria-pressed={!previewReturn} onClick={() => onPreviewDirection(false)}>Туда</button>
             <button type="button" aria-pressed={previewReturn} onClick={() => onPreviewDirection(true)}>Обратно</button>
           </div>
         )}
+        {!previewReturn && <>
         <div className="stop-heading">
           <h3 className="flex items-center gap-2">
-            Остановки<span className="small-count">{n}</span>
+            Остановки туда<span className="small-count">{n}</span>
           </h3>
           <div className="flex items-center gap-2.5">
             {n > 0 && (
@@ -286,8 +339,8 @@ export function RouteBuilderPanel({
               {stopIds.map((id, i) => (
                 <Fragment key={id + i}>
                   <div className="edit-row">
+                    <StopPositionInput position={i + 1} min={1} max={n} name={getStop(id).name} onMove={(target) => move(i, target - i - 1)} />
                     <button className="edit-name" title="Показать на карте" onClick={() => onFocus(i)}>
-                      <span className="edit-index">{i + 1}</span>
                       <span>
                         {getStop(id).name}
                         {isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}
@@ -333,7 +386,7 @@ export function RouteBuilderPanel({
                         })()}
                         <ChevronDown size={13} />
                       </button>
-                      {direction === 'bidirectional' && (
+                      {direction === 'bidirectional' && !draft.returnStopPlatforms && (
                         <div className="return-platform-note">
                           Обратно:{' '}
                           {draft.returnPlatforms?.[i] == null
@@ -383,44 +436,48 @@ export function RouteBuilderPanel({
             <div ref={listEnd} />
           </StopSearch>
         )}
-        {direction === 'bidirectional' && n >= 2 && (
+        </>}
+        {previewReturn && direction === 'bidirectional' && n >= 2 && (
           <section className="return-editor">
             <div className="stop-heading">
               <h3 className="flex items-center gap-2">Обратный рейс<span className="small-count">{returnIds.length}</span></h3>
-              <button className="link-button" onClick={() => onUpdate({ returnStopIds: undefined, returnStopPlatforms: undefined }, true)}>Как туда</button>
+              <div className="flex items-center gap-2">
+                <button className="link-button" onClick={() => onUpdate({ returnStopIds: [returnIds[0], returnIds[returnIds.length - 1]], returnStopPlatforms: [returnChoices[0], returnChoices[returnChoices.length - 1]], returnLegs: [[]] }, true)}>Очистить</button>
+                <button className="link-button" onClick={() => onUpdate({ returnStopIds: undefined, returnStopPlatforms: undefined, returnLegs: undefined }, true)}>Как туда</button>
+                <button className="new-route-stop" aria-label="Создать свою остановку для обратного рейса" disabled={busy} onClick={onCreateStop}><MapPinPlus size={16} />Своя</button>
+              </div>
             </div>
             <p className="message">Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.</p>
             {draft.returnStopIds && (returnIds[0] !== stopIds[n - 1] || returnIds[returnIds.length - 1] !== stopIds[0])
               ? <p className="message" role="alert">Конечные изменились. Нажмите «Как туда» и настройте обратный рейс заново.</p>
               : returnGeometry?.error ? <p className="message" role="alert">Обратный рейс: {returnGeometry.error}</p> : null}
-            {previewReturn && <p className="message">На карте показан обратный рейс. Для изменения прямой линии переключитесь на «Туда».</p>}
+            {returnIncompatible ? <div className="incompatible"><p>Замените остановки на подходящие для выбранного транспорта.</p><button className="secondary-button" onClick={onReturnSnap}>Заменить ближайшими</button></div> :
             <StopSearch query={returnQuery} setQuery={setReturnQuery} center={center} tram={tram} customStops={customStops}
-              onChoose={(id) => {
-                if (id === returnIds[returnIds.length - 2] || id === returnIds[returnIds.length - 1]) return
-                changeReturn([...returnIds.slice(0, -1), id, returnIds[returnIds.length - 1]], [...returnChoices.slice(0, -1), null, returnChoices[returnChoices.length - 1]])
-              }}>
+              onChoose={onPickReturn}>
               <div className="edit-list" style={{ '--line': meta.color, '--label': meta.textColor } as CSSProperties}>
                 {returnIds.map((id, i, ids) => (
                   <Fragment key={id + i}>
                     <div className="edit-row">
-                      <button className="edit-name" title="Показать на карте" onClick={() => onReturnFocus(i)}><span className="edit-index">{i + 1}</span><span>{getStop(id)?.name ?? 'Неизвестная остановка'}{getStop(id) && isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}</span></button>
-                      <button className="icon-button mini" title="Выше" disabled={i <= 1 || i === ids.length - 1} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; [choices[i - 1], choices[i]] = [choices[i], choices[i - 1]]; changeReturn(next, choices) }}><ArrowUp size={15}/></button>
-                      <button className="icon-button mini" title="Ниже" disabled={i === 0 || i >= ids.length - 2} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i + 1], next[i]] = [next[i], next[i + 1]]; [choices[i + 1], choices[i]] = [choices[i], choices[i + 1]]; changeReturn(next, choices) }}><ArrowDown size={15}/></button>
+                      <StopPositionInput position={i + 1} min={i === 0 || i === ids.length - 1 ? i + 1 : 2} max={i === 0 || i === ids.length - 1 ? i + 1 : ids.length - 1} name={getStop(id)?.name ?? 'Неизвестная остановка'} onMove={(target) => moveReturn(i, target - 1)} />
+                      <button className="edit-name" title="Показать на карте" onClick={() => onReturnFocus(i)}><span>{getStop(id)?.name ?? 'Неизвестная остановка'}{getStop(id) && isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}</span></button>
+                      <button className="icon-button mini" title="Выше" disabled={i <= 1 || i === ids.length - 1} onClick={() => moveReturn(i, i - 1)}><ArrowUp size={15}/></button>
+                      <button className="icon-button mini" title="Ниже" disabled={i === 0 || i >= ids.length - 2} onClick={() => moveReturn(i, i + 1)}><ArrowDown size={15}/></button>
                       <button className="icon-button mini danger" title="Удалить остановку" disabled={i === 0 || i === ids.length - 1} onClick={() => changeReturn(ids.filter((_, j) => j !== i), returnChoices.filter((_, j) => j !== i))}><X size={16}/></button>
                     </div>
                     {hasAlternatives(id) && <button className="platform-edit" title="Изменить платформу для этой остановки" onClick={() => onReturnPlatforms(i)}>{returnChoices[i] == null ? 'Автовыбор платформы · изменить' : `${platformSummary(id, returnChoices[i])} · изменить`}<ChevronDown size={13}/></button>}
+                    {!!returnLegs[i]?.length && <div className="edit-via"><span className="truncate">Через: {returnLegs[i].map((p) => p.roadName).join(', ')}</span><button title="Вернуть исходный путь" onClick={() => resetReturnLeg(i)}><RotateCcw size={14}/>Сбросить</button></div>}
                   </Fragment>
                 ))}
               </div>
-              <div className="builder-note"><MousePointer2 className="shrink-0 mt-0.5" size={17}/><span>Найдите остановку, чтобы добавить её перед конечной. Нажмите название, чтобы показать её на карте.</span></div>
-            </StopSearch>
+              <div className="builder-note"><MousePointer2 className="shrink-0 mt-0.5" size={17}/><span>Выбирайте остановки на карте или через поиск. Перетащите линию, чтобы изменить обратный путь.</span></div>
+            </StopSearch>}
           </section>
         )}
       </div>
       <div className="panel-footer divided">
         {valid && (
           <div className="route-totals">
-            <span>{formatDistance(geometry.length)}</span>
+            <span>{formatDistance(shownGeometry.length)}</span>
             <span>{minutes(trip.duration - trip.dwell)} в пути</span>
           </div>
         )}

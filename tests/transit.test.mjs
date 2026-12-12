@@ -198,3 +198,54 @@ test('return geometry previews an independently added stop in travel order', () 
   assert.deepEqual(backward.stopIds, [c, b, a])
   assert.ok(backward.points.length > 1)
 })
+
+test('return route detours are independent, survive serialization and use the routing editor', async () => {
+  const { returnDraft, previewVia } = await server.ssrLoadModule('/src/utils/routingEngine.ts')
+  const via = snapToRoad({ x: -550, y: -351 }, false, 80)
+  const original = { ...bus, legs: [] }
+  const backward = returnDraft(original)
+  const preview = previewVia(backward, { leg: 0, index: 0, existing: false }, via)
+  assert.equal(preview.geometry.error, undefined)
+  const saved = JSON.parse(JSON.stringify({ ...original, returnLegs: preview.legs }))
+  const route = makeRoute(saved, 0)
+  assert.ok(route)
+  assert.deepEqual(route.forward.geometry.points, computeGeometry(original).points)
+  assert.deepEqual(route.backward.geometry.points, preview.geometry.points)
+  assert.ok(route.backward.geometry.points.some((p) => distance(p, preview.legs[0][0]) < 0.01))
+})
+
+test('return detours stay on the same stop pair when stops change', async () => {
+  const { changeReturnStops, returnDraft } = await server.ssrLoadModule('/src/utils/routingEngine.ts')
+  const via = snapToRoad({ x: -550, y: -351 }, false, 80)
+  const [a, b, c] = bus.stopIds
+  const data = { ...bus, returnStopIds: [c, b, a], returnLegs: [[via], []] }
+  const unchanged = changeReturnStops(data, [c, b, a])
+  assert.deepEqual(unchanged.returnLegs, [[via], []])
+  const removed = changeReturnStops(data, [c, a])
+  assert.deepEqual(removed.returnLegs, [[]])
+  const legacy = { ...bus, legs: [[via]] }
+  const oldReturn = returnDraft(legacy)
+  assert.equal(oldReturn.legs.length, 2)
+  assert.equal(oldReturn.legs[0].length, 0)
+})
+
+test('route builder displays controls for the selected direction only', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const React = await import('react')
+  const { RouteBuilderPanel } = await server.ssrLoadModule('/src/components/RouteBuilderPanel.tsx')
+  const noOp = () => {}
+  const props = {
+    editing: false, busy: false, routes: [], customStops: [], draft: bus, center: { x: 0, y: 0 },
+    geometry: computeGeometry(bus), returnGeometry: computeGeometry(bus, true), canUndo: false,
+    onPreviewDirection: noOp, onUpdate: noOp, onPick: noOp, onPickReturn: noOp,
+    onSnap: noOp, onReturnSnap: noOp, onFocus: noOp, onPlatforms: noOp,
+    onReturnFocus: noOp, onReturnPlatforms: noOp, onCreateStop: noOp, onSave: noOp, onUndo: noOp, onCancel: noOp,
+  }
+  const forward = renderToStaticMarkup(React.createElement(RouteBuilderPanel, { ...props, previewReturn: false }))
+  const backward = renderToStaticMarkup(React.createElement(RouteBuilderPanel, { ...props, previewReturn: true }))
+  assert.match(forward, /Остановки туда/)
+  assert.doesNotMatch(forward, /Создать свою остановку для обратного рейса/)
+  assert.doesNotMatch(backward, /Остановки туда/)
+  assert.match(backward, /Создать свою остановку для обратного рейса/)
+  assert.match(backward, /Перетащите линию, чтобы изменить обратный путь/)
+})
