@@ -389,7 +389,7 @@ export function TransitMap(props: Props) {
     <div
       className={`map ${panning || drag ? 'grabbing' : placing ? 'placing-stop' : tip?.ghost ? 'on-line' : ''}`}
       role="region"
-      aria-label="Карта Москвы, OpenStreetMap"
+      aria-label="Карта, OpenStreetMap"
       onPointerDown={down}
       onPointerUp={up}
       onPointerMove={move}

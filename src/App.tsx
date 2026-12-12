@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelLeftOpen, X } from 'lucide-react'
-import { getStop, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
+import { getStop, info, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
 import { useCamera } from './map/useCamera'
 import { changeStops, computeGeometry, distance, nearestStop } from './utils/routingEngine'
 import { loadRoutes, makeRoute, saveRoutes, vehiclesAt } from './utils/simulation'
@@ -10,6 +10,8 @@ import {
   type Layers,
   type Point,
   type RouteDraft,
+  type RouteData,
+  type CustomStopRecord,
   type TransitRoute,
   type Vehicle,
 } from './types/transit'
@@ -27,6 +29,7 @@ import { platformsAt, platformPosition, type Platform } from './utils/platforms'
 import { isPlaceholderNumber } from './utils/numberGenerator'
 import { useStableActions, useSettledValue } from './utils/useStableActions'
 import { warmUpRouting } from './utils/routingPreview'
+import { CityManager } from './components/CityManager'
 import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
 import {
   loadCustomStops,
@@ -93,6 +96,7 @@ export function App() {
   const [speed, setSpeed] = useState(1)
   const [paused, setPaused] = useState(false)
   const [help, setHelp] = useState(false)
+  const [lowPower, setLowPower] = useState(() => localStorage.getItem('transit-low-power') === '1')
   const [locating, setLocating] = useState(false)
   const [location, setLocation] = useState<Point>()
   const [toast, setToast] = useState<Toast>()
@@ -116,7 +120,7 @@ export function App() {
   const editedStopId = stopForm?.id
   const stopLocked =
     !!editedStopId &&
-    (routes.some((r) => r.data.stopIds.includes(editedStopId)) || !!draft?.stopIds.includes(editedStopId))
+    (routes.some((r) => (r.data.stopIds.includes(editedStopId) || r.data.returnStopIds?.includes(editedStopId))) || !!(draft?.stopIds.includes(editedStopId) || draft?.returnStopIds?.includes(editedStopId)))
   const stopPoint = useMemo(
     () => stopForm?.position && stopAttachmentPoint(stopForm.position, stopForm.hasTram),
     [stopForm?.position, stopForm?.hasTram]
@@ -173,7 +177,7 @@ export function App() {
           Math.abs(s.x - middle.x) * view.zoom < frame.width * 0.4 &&
           Math.abs(s.y - middle.y) * view.zoom < frame.height * 0.4
       )
-      if (within.length < 4) {
+      if (within.length < 4 && stops.length > 0) {
         const nearest = nearestStop(middle, true)!
         camera.fit(stops.sort((a, b) => distance(nearest, a) - distance(nearest, b)).slice(0, 6))
       }
@@ -338,6 +342,22 @@ export function App() {
       (backward != null && !options.some((p) => p.node === backward))
     )
       return message('Платформа не относится к выбранной остановке')
+    if (platformRequest.returnOnly && platformRequest.index != null) {
+      const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
+      const choices = draft.returnStopPlatforms ?? ids.map((stopId) => {
+        const i = draft.stopIds.indexOf(stopId)
+        return i < 0 ? null : draft.returnPlatforms?.[i] ?? null
+      })
+      const nextChoices = [...choices]
+      nextChoices[platformRequest.index] = forward
+      const next = { ...draft, returnStopIds: ids, returnStopPlatforms: nextChoices }
+      const g = computeGeometry(next, true)
+      if (g.error) return message(g.error)
+      update(next, true)
+      setPlatformRequest(undefined)
+      setPlatformPreview(undefined)
+      return
+    }
     if (platformRequest.index == null) {
       if (!appendStop(id, forward, backward)) return
     } else {
@@ -409,7 +429,7 @@ export function App() {
     setStopForm(undefined)
     setCollapsed(false)
     if (id) {
-      setRoutes((all) => all.map((r) => (r.data.stopIds.includes(id) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
+      setRoutes((all) => all.map((r) => ((r.data.stopIds.includes(id) || r.data.returnStopIds?.includes(id)) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
       message('Изменения остановки сохранены')
     } else if (draft && stopCompatible) {
       if (appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
@@ -425,7 +445,7 @@ export function App() {
 
   function deleteSelectedStop() {
     if (!stop || !isCustomStop(stop)) return
-    if (routes.some((r) => r.data.stopIds.includes(stop.id)) || draft?.stopIds.includes(stop.id)) {
+    if (routes.some((r) => (r.data.stopIds.includes(stop.id) || r.data.returnStopIds?.includes(stop.id))) || draft?.stopIds.includes(stop.id) || draft?.returnStopIds?.includes(stop.id)) {
       message('Сначала удалите остановку из маршрутов, в которых она используется.')
       return
     }
@@ -504,8 +524,8 @@ export function App() {
       (position) => {
         setLocating(false)
         const p = project(position.coords.longitude, position.coords.latitude)
-        if (p.x < -18650 || p.x > 16350 || p.y < -18450 || p.y > 20400)
-          return message('Вы за пределами загруженной карты Москвы')
+        if (info.radius ? Math.abs(p.x) > info.radius || Math.abs(p.y) > info.radius : p.x < -18650 || p.x > 16350 || p.y < -18450 || p.y > 20400)
+          return message('Вы за пределами загруженной карты')
         setFollowing(false)
         setLocation(p)
         camera.focus(p)
@@ -523,6 +543,42 @@ export function App() {
     if (geometry?.points.length) camera.fit(geometry.points, true)
     else if (!draft && route) showRoute(route)
     else camera.reset()
+  }
+
+  function exportJson() {
+    const content = JSON.stringify({ version: 1, map: info.city ? info.date : 'moscow', routes: routes.map((r) => r.data), stops: customStops.map(({ id, name, hasTram, position }) => ({ id, name, hasTram, position })) }, null, 2)
+    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = info.city ? 'routes-city.json' : 'routes-moscow.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  async function importJson(file: File) {
+    try {
+      const data = JSON.parse(await file.text()) as { version: number; map: string; routes: RouteData[]; stops: CustomStopRecord[] }
+      if (data.version !== 1 || data.map !== (info.city ? info.date : 'moscow') || !Array.isArray(data.routes) || !Array.isArray(data.stops)) throw Error()
+      const stops = data.stops.map(makeCustomStop)
+      if (stops.some((s) => !s) || new Set(stops.map((s) => s!.id)).size !== stops.length) throw Error()
+      const validStops = stops as CustomStop[]
+      setCustomStops(validStops)
+      let imported: TransitRoute[]
+      try {
+        const records = data.routes.map((record) => makeRoute(record, clock.now()))
+        if (records.some((r) => !r) || new Set(data.routes.map((r) => r.id)).size !== records.length) throw Error()
+        imported = records as TransitRoute[]
+      } finally {
+        setCustomStops(customStops)
+      }
+      if (!window.confirm('Заменить текущие маршруты и свои остановки данными из файла?')) return
+      if (!commitCustomStops(validStops)) return
+      setRoutes(imported)
+      back()
+      message('Данные загружены из JSON')
+    } catch {
+      message('Не удалось загрузить JSON: неверный файл или данные не подходят этой карте')
+    }
   }
 
   const actions = useStableActions({
@@ -557,6 +613,18 @@ export function App() {
       setPlatformPreview(undefined)
       camera.fit(platformsAt(id).slice(0, 12), true)
     },
+    focusReturnStop: (index: number) => {
+      if (!draft) return
+      const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
+      camera.focus(platformPosition(ids[index], draft.returnStopPlatforms?.[index]))
+    },
+    openReturnPlatforms: (index: number) => {
+      if (!draft) return
+      const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
+      setPlatformRequest({ stopId: ids[index], index, returnOnly: true })
+      setPlatformPreview(undefined)
+      camera.fit(platformsAt(ids[index]).slice(0, 12), true)
+    },
     cancelPlatforms: () => {
       setPlatformRequest(undefined)
       setPlatformPreview(undefined)
@@ -583,6 +651,14 @@ export function App() {
     <main className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
       <div className="panel-anchor">
         <aside className="panel" ref={panel} aria-label="Панель транспорта" inert={collapsed}>
+          {!draft && !route && !stop && !stopForm && (
+            <div className="data-settings"><CityManager /><details>
+              <summary>Данные и производительность</summary>
+              <label><input type="checkbox" checked={lowPower} onChange={(e) => { setLowPower(e.target.checked); localStorage.setItem('transit-low-power', e.target.checked ? '1' : '0') }} /> Режим для слабого ПК (меньше кадров анимации)</label>
+              <div><button className="link-button" onClick={exportJson}>Сохранить JSON</button>{' · '}
+              <label className="link-button">Загрузить JSON<input type="file" accept="application/json,.json" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void importJson(file); e.target.value = '' }} /></label></div>
+            </details></div>
+          )}
           {stopForm ? (
             <CustomStopEditor
               form={stopForm}
@@ -598,7 +674,7 @@ export function App() {
             <PlatformPicker
               key={`${platformRequest.stopId}:${platformRequest.index}`}
               request={platformRequest}
-              draft={draft}
+              draft={platformRequest.returnOnly && !draft.returnStopPlatforms ? { ...draft, returnStopPlatforms: (draft.returnStopIds ?? [...draft.stopIds].reverse()).map((id) => { const i = draft.stopIds.indexOf(id); return i < 0 ? null : draft.returnPlatforms?.[i] ?? null }) } : draft}
               preview={platformPreview}
               onPreview={actions.previewPlatform}
               onApply={actions.applyPlatform}
@@ -623,6 +699,8 @@ export function App() {
               onSnap={actions.snapStops}
               onFocus={actions.focusStop}
               onPlatforms={actions.openPlatforms}
+              onReturnFocus={actions.focusReturnStop}
+              onReturnPlatforms={actions.openReturnPlatforms}
               onCreateStop={actions.createStop}
             />
           ) : stop ? (

@@ -186,7 +186,7 @@ export function MapControls({
         </button>
         <button
           className="map-control"
-          title={hasRoute ? 'Показать весь маршрут' : 'К центру Москвы'}
+          title={hasRoute ? 'Показать весь маршрут' : 'К центру карты'}
           onClick={onReset}
         >
           <Expand size={21} />
@@ -285,7 +285,7 @@ export function Help({ close }: { close: () => void }) {
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
             OpenStreetMap, ODbL
           </a>
-          . Доступна Москва в пределах загруженного фрагмента.
+          . Доступна карта в пределах загруженного фрагмента; другие области можно подготовить в разделе «Города и карты».
         </p>
         <button className="primary-button mt-5" onClick={close}>
           Понятно

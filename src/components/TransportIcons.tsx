@@ -70,7 +70,7 @@ export function RouteBadge({
 }) {
   const meta = TRANSPORT_META[type]
   return (
-    <span className="route-badge" style={{ backgroundColor: color || meta.color, color: textColor || meta.textColor }}>
+    <span className={`route-badge ${color === '#ffdc33' ? 'suburban-badge' : ''}`} style={{ backgroundColor: color || meta.color, color: textColor || meta.textColor }}>
       <TransportGlyph type={type} size={18} />
       {number}
     </span>

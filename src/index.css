@@ -491,4 +491,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
-}
+}.data-settings { padding: 12px 22px; font-size: 13px; border-bottom: 1px solid #eee; }
+.data-settings summary { cursor: pointer; font-weight: 600; }
+.data-settings label { display: block; margin-top: 8px; cursor: pointer; }
+.data-settings div label { display: inline; }
+.return-editor { margin: 16px 0; padding: 12px; border: 1px solid #e7e7e7; border-radius: 12px; }
+.return-editor h3 { font-weight: 700; }
+.return-editor .search-field { margin-top: 8px; }
+.route-badge.suburban-badge { background: white !important; box-shadow: inset 0 -4px #ffdc33, inset 0 0 0 1px #d6d6d6; }
+.city-manager { margin-bottom: 10px; }
+.city-manager p { margin: 8px 0; line-height: 1.4; color: #666; }
+.city-manager input:not([type=radio]), .city-manager select { display: block; width: 100%; margin: 6px 0 8px; border: 1px solid #d9d9d9; border-radius: 8px; padding: 8px; }
+.city-manager .city-result { display: flex; align-items: flex-start; gap: 8px; }
+.city-manager .secondary-button { margin: 4px 0; }
+.city-manager a { text-decoration: underline; }
+.data-settings { flex: 0 1 auto; min-height: 0; max-height: min(65dvh, 600px); overflow-y: auto; }
+@media (max-width: 740px) { .data-settings { max-height: 32dvh; } }

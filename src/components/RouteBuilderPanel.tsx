@@ -50,6 +50,8 @@ interface BuilderProps {
   onSnap: () => void
   onFocus: (index: number) => void
   onPlatforms: (index: number) => void
+  onReturnFocus: (index: number) => void
+  onReturnPlatforms: (index: number) => void
   onCreateStop: () => void
   onSave: () => void
   onUndo: () => void
@@ -71,12 +73,15 @@ export function RouteBuilderPanel({
   onSnap,
   onFocus,
   onPlatforms,
+  onReturnFocus,
+  onReturnPlatforms,
   onCreateStop,
   onSave,
   onUndo,
   onCancel,
 }: BuilderProps) {
   const [query, setQuery] = useState('')
+  const [returnQuery, setReturnQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [generator, setGenerator] = useState(false)
   const listEnd = useRef<HTMLDivElement>(null)
@@ -98,6 +103,12 @@ export function RouteBuilderPanel({
     ids.splice(index + amount, 0, ...ids.splice(index, 1))
     onUpdate(changeStops(draft, ids), true)
   }
+  const returnIds = draft.returnStopIds ?? [...stopIds].reverse()
+  const returnChoices = draft.returnStopPlatforms ?? returnIds.map((id) => {
+    const index = stopIds.indexOf(id)
+    return index < 0 ? null : draft.returnPlatforms?.[index] ?? null
+  })
+  const changeReturn = (ids: string[], choices: (number | null)[]) => onUpdate({ returnStopIds: ids, returnStopPlatforms: choices }, true)
   const resetLeg = (i: number) => onUpdate({ legs: legs.map((l, j) => (i === j ? [] : l)) }, true)
   useEffect(() => {
     if (n > 0) listEnd.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -158,7 +169,7 @@ export function RouteBuilderPanel({
           <label>
             Номер
             <input
-              maxLength={6}
+              maxLength={64}
               value={number}
               placeholder="1"
               onChange={(e) => onUpdate({ number: e.target.value })}
@@ -209,7 +220,7 @@ export function RouteBuilderPanel({
             <strong>Генератор «Магистраль»</strong>
             <small>
               {draft.category
-                ? `${CATEGORIES[draft.category].label} · сектор ${draft.sector}`
+                ? `${CATEGORIES[draft.category].label}${draft.category === 'suburban' ? '' : ` · сектор ${draft.sector}`}`
                 : 'Тип, сектор и свободный номер'}
             </small>
           </span>
@@ -356,6 +367,35 @@ export function RouteBuilderPanel({
             </div>
             <div ref={listEnd} />
           </StopSearch>
+        )}
+        {direction === 'bidirectional' && n >= 2 && (
+          <section className="return-editor">
+            <div className="stop-heading">
+              <h3 className="flex items-center gap-2">Обратный рейс<span className="small-count">{returnIds.length}</span></h3>
+              <button className="link-button" onClick={() => onUpdate({ returnStopIds: undefined, returnStopPlatforms: undefined }, true)}>Как туда</button>
+            </div>
+            <p className="message">Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.</p>
+            <StopSearch query={returnQuery} setQuery={setReturnQuery} center={center} tram={tram} customStops={customStops}
+              onChoose={(id) => {
+                if (id === returnIds[returnIds.length - 2] || id === returnIds[returnIds.length - 1]) return
+                changeReturn([...returnIds.slice(0, -1), id, returnIds[returnIds.length - 1]], [...returnChoices.slice(0, -1), null, returnChoices[returnChoices.length - 1]])
+              }}>
+              <div className="edit-list" style={{ '--line': meta.color, '--label': meta.textColor } as CSSProperties}>
+                {returnIds.map((id, i, ids) => (
+                  <Fragment key={id + i}>
+                    <div className="edit-row">
+                      <button className="edit-name" title="Показать на карте" onClick={() => onReturnFocus(i)}><span className="edit-index">{i + 1}</span><span>{getStop(id)?.name ?? 'Неизвестная остановка'}{getStop(id) && isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}</span></button>
+                      <button className="icon-button mini" title="Выше" disabled={i <= 1 || i === ids.length - 1} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; [choices[i - 1], choices[i]] = [choices[i], choices[i - 1]]; changeReturn(next, choices) }}><ArrowUp size={15}/></button>
+                      <button className="icon-button mini" title="Ниже" disabled={i === 0 || i >= ids.length - 2} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i + 1], next[i]] = [next[i], next[i + 1]]; [choices[i + 1], choices[i]] = [choices[i], choices[i + 1]]; changeReturn(next, choices) }}><ArrowDown size={15}/></button>
+                      <button className="icon-button mini danger" title="Удалить остановку" disabled={i === 0 || i === ids.length - 1} onClick={() => changeReturn(ids.filter((_, j) => j !== i), returnChoices.filter((_, j) => j !== i))}><X size={16}/></button>
+                    </div>
+                    {hasAlternatives(id) && <button className="platform-edit" title="Изменить платформу для этой остановки" onClick={() => onReturnPlatforms(i)}>{returnChoices[i] == null ? 'Автовыбор платформы · изменить' : `${platformSummary(id, returnChoices[i])} · изменить`}<ChevronDown size={13}/></button>}
+                  </Fragment>
+                ))}
+              </div>
+              <div className="builder-note"><MousePointer2 className="shrink-0 mt-0.5" size={17}/><span>Найдите остановку, чтобы добавить её перед конечной. Нажмите название, чтобы показать её на карте.</span></div>
+            </StopSearch>
+          </section>
         )}
       </div>
       <div className="panel-footer divided">

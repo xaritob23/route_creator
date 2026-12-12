@@ -21,7 +21,7 @@ export const {
 
 export function routeCustomStops(draft: RouteDraft): CustomStop[] {
   const stops: CustomStop[] = []
-  for (const id of new Set(draft.stopIds)) {
+  for (const id of new Set([...draft.stopIds, ...(draft.returnStopIds ?? [])])) {
     const stop = getStop(id)
     if (stop && isCustomStop(stop)) stops.push(stop)
   }

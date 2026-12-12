@@ -11,14 +11,14 @@ export function createLabelPainter(info: LabelInfo, images: (ImageBitmap | HTMLI
     y: (p.y - v.y) * v.zoom + v.height / 2,
   })
   // Label anchors are the centres of the corresponding Moscow OSM features.
-  const landmarks: [number, number, string, number][] = [
+  const landmarks: [number, number, string, number][] = info.city ? [] : [
     [-137, -180, 'Кремль', 50],
     [194, -275, 'Красная\nплощадь', 41],
     [-87, -1128, 'Большой театр', 37],
     [-924, 610, 'Храм Христа\nСпасителя', 42],
   ]
 
-  const sights: [number, number, string, string][] = [
+  const sights: [number, number, string, string][] = info.city ? [] : [
     [11, 962, 'Третьяковская\nгалерея', 'museum'],
     [93, -524, 'ГУМ', 'shop'],
     [-930, 304, 'Пушкинский\nмузей', 'museum'],

@@ -145,7 +145,7 @@ export const VehicleLayer = memo(function VehicleLayer({
         (v !== oldView ||
           selectedId !== oldSelected ||
           numbers !== oldNumbers ||
-          (clock.running && t - last >= 1000 / 30) ||
+          (clock.running && t - last >= 1000 / (localStorage.getItem('transit-low-power') === '1' ? 12 : 30)) ||
           last === -Infinity)
       ) {
         oldView = v

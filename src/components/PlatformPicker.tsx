@@ -1,12 +1,12 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Check, MapPin, Navigation2 } from 'lucide-react'
-import { getStop } from '../data/cityMapData'
+import { getStop, unproject } from '../data/cityMapData'
 import { platformsAt, type Platform } from '../utils/platforms'
 import { formatDistance } from '../utils/simulation'
 import { distance } from '../utils/routingEngine'
 import type { RouteDraft } from '../types/transit'
 
-export type PlatformRequest = { stopId: string; index?: number }
+export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean }
 
 export function PlatformPicker({
   request,
@@ -27,7 +27,7 @@ export function PlatformPicker({
   const origin = getStop(request.stopId)
   const options = useMemo(() => platformsAt(request.stopId), [request.stopId])
   const [stopId, setStopId] = useState(request.stopId)
-  const [forward, setForward] = useState<number | null>(index == null ? null : (draft.platforms?.[index] ?? null))
+  const [forward, setForward] = useState<number | null>(index == null ? null : request.returnOnly ? (draft.returnStopPlatforms?.[index] ?? null) : (draft.platforms?.[index] ?? null))
   const [backward, setBackward] = useState<number | null>(
     index == null ? null : (draft.returnPlatforms?.[index] ?? null)
   )
@@ -68,7 +68,7 @@ export function PlatformPicker({
           По умолчанию включён автовыбор. Можно оставить его или вручную указать сторону улицы и конкретную платформу —
           изменить это можно в любой момент.
         </p>
-        {draft.direction === 'bidirectional' && (
+        {draft.direction === 'bidirectional' && !request.returnOnly && (
           <div className="platform-tabs" role="tablist" aria-label="Направление платформы">
             <button
               role="tab"
@@ -108,8 +108,8 @@ export function PlatformPicker({
               <strong>{p.direction}</strong>
               <small>{p.street}</small>
               <small>
-                {formatDistance(distance(origin, p))} от выбранной точки · {(55.75 - p.y / 111340).toFixed(5)},{' '}
-                {(37.62 + p.x / 62790).toFixed(5)}
+                {formatDistance(distance(origin, p))} от выбранной точки · {unproject(p).lat.toFixed(5)},{' '}
+                {unproject(p).lon.toFixed(5)}
               </small>
             </span>
             <Navigation2 size={16} className="muted" style={{ transform: `rotate(${p.angle + Math.PI / 4}rad)` }} />

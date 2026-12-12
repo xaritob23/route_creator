@@ -1,6 +1,6 @@
 export type TransportType = 'bus' | 'trolleybus' | 'tram' | 'marshrutka' | 'electrobus'
 export type Direction = 'bidirectional' | 'oneway' | 'loop'
-export type RouteCategory = 'social' | 'local' | 'magistral' | 'express'
+export type RouteCategory = 'social' | 'local' | 'magistral' | 'express' | 'suburban'
 export type Point = { x: number; y: number }
 export type Camera = Point & { zoom: number }
 export type View = Camera & { width: number; height: number }
@@ -66,6 +66,9 @@ export interface RouteDraft {
   legs: ViaPoint[][]
   platforms?: (number | null)[]
   returnPlatforms?: (number | null)[]
+  // Explicit return sequence in travel order; absent means reverse the outbound route.
+  returnStopIds?: string[]
+  returnStopPlatforms?: (number | null)[]
   category?: RouteCategory
   sector?: number
   routeColor?: string
