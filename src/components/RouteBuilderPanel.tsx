@@ -44,6 +44,9 @@ interface BuilderProps {
   draft: RouteDraft
   center: Point
   geometry: Geometry
+  returnGeometry?: Geometry
+  previewReturn: boolean
+  onPreviewDirection: (reverse: boolean) => void
   canUndo: boolean
   onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void
   onPick: (id: string) => void
@@ -67,6 +70,9 @@ export function RouteBuilderPanel({
   draft,
   center,
   geometry,
+  returnGeometry,
+  previewReturn,
+  onPreviewDirection,
   canUndo,
   onUpdate,
   onPick,
@@ -96,7 +102,9 @@ export function RouteBuilderPanel({
     n >= 2 &&
     geometry.length > 0 &&
     !isPlaceholderNumber(number) &&
-    (direction !== 'loop' || n >= 3)
+    (direction !== 'loop' || n >= 3) &&
+    (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
+      (!draft.returnStopIds || (draft.returnStopIds[0] === stopIds[n - 1] && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
   const trip = schedule(geometry, type)
   const move = (index: number, amount: number) => {
     const ids = [...stopIds]
@@ -226,6 +234,13 @@ export function RouteBuilderPanel({
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
+        {direction === 'bidirectional' && n >= 2 && (
+          <div className="direction-preview" role="group" aria-label="Предпросмотр направления">
+            <span>На карте:</span>
+            <button type="button" aria-pressed={!previewReturn} onClick={() => onPreviewDirection(false)}>Туда</button>
+            <button type="button" aria-pressed={previewReturn} onClick={() => onPreviewDirection(true)}>Обратно</button>
+          </div>
+        )}
         <div className="stop-heading">
           <h3 className="flex items-center gap-2">
             Остановки<span className="small-count">{n}</span>
@@ -375,6 +390,10 @@ export function RouteBuilderPanel({
               <button className="link-button" onClick={() => onUpdate({ returnStopIds: undefined, returnStopPlatforms: undefined }, true)}>Как туда</button>
             </div>
             <p className="message">Добавляйте и убирайте промежуточные остановки. Конечные совпадают с прямым рейсом.</p>
+            {draft.returnStopIds && (returnIds[0] !== stopIds[n - 1] || returnIds[returnIds.length - 1] !== stopIds[0])
+              ? <p className="message" role="alert">Конечные изменились. Нажмите «Как туда» и настройте обратный рейс заново.</p>
+              : returnGeometry?.error ? <p className="message" role="alert">Обратный рейс: {returnGeometry.error}</p> : null}
+            {previewReturn && <p className="message">На карте показан обратный рейс. Для изменения прямой линии переключитесь на «Туда».</p>}
             <StopSearch query={returnQuery} setQuery={setReturnQuery} center={center} tram={tram} customStops={customStops}
               onChoose={(id) => {
                 if (id === returnIds[returnIds.length - 2] || id === returnIds[returnIds.length - 1]) return

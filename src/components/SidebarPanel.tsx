@@ -46,6 +46,8 @@ interface CatalogProps {
   onHelp: () => void
   onToggle: (id: string) => void
   onEdit: (r: TransitRoute) => void
+  onRemove: (r: TransitRoute) => void
+  onClear: () => void
 }
 
 export function Catalog({
@@ -59,6 +61,8 @@ export function Catalog({
   onHelp,
   onToggle,
   onEdit,
+  onRemove,
+  onClear,
 }: CatalogProps) {
   const [district, setDistrict] = useState(false)
   const [query, setQuery] = useState('')
@@ -187,6 +191,8 @@ export function Catalog({
               <h3 className="flex items-center gap-2">
                 Мои маршруты <span className="small-count">{filtered.length}</span>
               </h3>
+              <div className="flex items-center gap-2">
+              <button className="link-button clear-routes" onClick={onClear}>Очистить все</button>
               {routes.length > 1 && (
                 <label className="select-link">
                   {filter ? TRANSPORT_META[filter].label : 'Все виды'}
@@ -205,6 +211,7 @@ export function Catalog({
                   </select>
                 </label>
               )}
+              </div>
             </div>
           )}
           {filtered.map((r) => (
@@ -220,6 +227,9 @@ export function Catalog({
               </button>
               <button className="icon-button mini" title="Редактировать маршрут" onClick={() => onEdit(r)}>
                 <Pencil size={16} />
+              </button>
+              <button className="icon-button mini danger" title={`Удалить маршрут № ${r.data.number}`} aria-label={`Удалить маршрут № ${r.data.number}`} onClick={() => onRemove(r)}>
+                <Trash2 size={16} />
               </button>
               <button
                 className="icon-button mini"
