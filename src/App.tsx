@@ -1,19 +1,46 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelLeftOpen, X } from 'lucide-react'
-import { getStop, project, TRANSIT_STOPS } from './data/cityMapData'
+import { getStop, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
 import { useCamera } from './map/useCamera'
 import { changeStops, computeGeometry, distance, nearestStop } from './utils/routingEngine'
 import { loadRoutes, makeRoute, saveRoutes, vehiclesAt } from './utils/simulation'
-import type { Layers, Point, RouteDraft, TransitRoute, Vehicle } from './types/transit'
-import { Catalog, RoutePanel, StopPanel } from './components/SidebarPanel'
-import { RouteBuilderPanel } from './components/RouteBuilderPanel'
+import {
+  isCustomStop,
+  type CustomStop,
+  type Layers,
+  type Point,
+  type RouteDraft,
+  type TransitRoute,
+  type Vehicle,
+} from './types/transit'
+import {
+  MemoCatalog as Catalog,
+  MemoRoutePanel as RoutePanel,
+  MemoStopPanel as StopPanel,
+} from './components/SidebarPanel'
+import { MemoRouteBuilderPanel as RouteBuilderPanel } from './components/RouteBuilderPanel'
 import { TransitMap } from './components/TransitMap'
 import { Help, MapControls } from './components/MapControls'
+import { SimulationClock } from './utils/simulationClock'
+import { MemoPlatformPicker as PlatformPicker, type PlatformRequest } from './components/PlatformPicker'
+import { platformsAt, platformPosition, type Platform } from './utils/platforms'
+import { isPlaceholderNumber } from './utils/numberGenerator'
+import { useStableActions, useSettledValue } from './utils/useStableActions'
+import { warmUpRouting } from './utils/routingPreview'
+import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
+import {
+  loadCustomStops,
+  makeCustomStop,
+  newStopId,
+  saveCustomStops,
+  snapStopPosition,
+  stopAttachmentPoint,
+} from './utils/customStops'
 
 interface Editor {
   id?: string
   draft: RouteDraft
-  undo: RouteDraft[]
+  undo: { draft: RouteDraft; numberChanged: boolean }[]
 }
 interface Selection {
   routeId?: string
@@ -25,24 +52,19 @@ interface Toast {
   undo?: () => void
 }
 
-function useSimulation(running: boolean, rate: number) {
+function useSimulation(running: boolean, rate: number, observe: boolean) {
   const [time, setTime] = useState(0)
+  const clock = useRef(new SimulationClock()).current
   useEffect(() => {
-    if (!running) return
-    let previous = performance.now(),
-      frame: number
-    function next(now: number) {
-      const dt = (now - previous) / 1000
-      if (dt >= 1 / 30) {
-        previous = now
-        setTime((t) => t + Math.min(dt, 0.2) * rate)
-      }
-      frame = requestAnimationFrame(next)
-    }
-    frame = requestAnimationFrame(next)
-    return () => cancelAnimationFrame(frame)
-  }, [running, rate])
-  return time
+    clock.configure(running, rate)
+    setTime(clock.now())
+    if (!running || !observe) return
+    const timer = setInterval(() => {
+      if (!document.hidden) setTime(clock.now())
+    }, 500)
+    return () => clearInterval(timer)
+  }, [running, rate, clock, observe])
+  return { time, clock }
 }
 
 function defaultNumber(routes: TransitRoute[]) {
@@ -52,11 +74,20 @@ function defaultNumber(routes: TransitRoute[]) {
 }
 
 export function App() {
+  const [customStops, setOwnedStops] = useState(() => {
+    const stops = loadCustomStops()
+    setCustomStops(stops)
+    return stops
+  })
   const [routes, setRoutes] = useState(loadRoutes)
   const saved = useRef(routes)
   const [selection, setSelection] = useState<Selection>({})
   const [following, setFollowing] = useState(false)
   const [editor, setEditor] = useState<Editor>()
+  const [platformRequest, setPlatformRequest] = useState<PlatformRequest>()
+  const [platformPreview, setPlatformPreview] = useState<Platform>()
+  const [stopForm, setStopForm] = useState<CustomStopForm>()
+  const [routingBusy, setRoutingBusy] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [layers, setLayers] = useState<Layers>({ stops: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
@@ -66,8 +97,14 @@ export function App() {
   const [location, setLocation] = useState<Point>()
   const [toast, setToast] = useState<Toast>()
   const panel = useRef<HTMLElement>(null)
-  const camera = useCamera(collapsed)
-  const time = useSimulation(!!routes.length && !paused, speed)
+  const [sheetHeight, setSheetHeight] = useState(0)
+  const camera = useCamera(collapsed, sheetHeight)
+  const settledMiddle = useSettledValue(camera.middle)
+  const { time, clock } = useSimulation(
+    !!routes.length && !paused,
+    speed,
+    !!(selection.routeId || selection.stopId) && !editor && !stopForm
+  )
   const vehicles = useMemo(
     () => routes.filter((r) => r.data.visible).flatMap((r) => vehiclesAt(r, time)),
     [routes, time]
@@ -76,9 +113,23 @@ export function App() {
   const vehicle = vehicles.find((v) => v.id === selection.vehicleId)
   const stop = selection.stopId ? getStop(selection.stopId) : undefined
   const draft = editor?.draft
+  const editedStopId = stopForm?.id
+  const stopLocked =
+    !!editedStopId &&
+    (routes.some((r) => r.data.stopIds.includes(editedStopId)) || !!draft?.stopIds.includes(editedStopId))
+  const stopPoint = useMemo(
+    () => stopForm?.position && stopAttachmentPoint(stopForm.position, stopForm.hasTram),
+    [stopForm?.position, stopForm?.hasTram]
+  )
+  const stopCompatible = !draft || (draft.type === 'tram') === stopForm?.hasTram
+  useEffect(() => {
+    if (!editor) return
+    const timer = setTimeout(warmUpRouting, 400)
+    return () => clearTimeout(timer)
+  }, [!!editor])
   const geometry = useMemo(
     () => draft && computeGeometry(draft),
-    [draft?.type, draft?.direction, draft?.stopIds, draft?.legs]
+    [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, customStops]
   )
 
   const message = useCallback((text: string, undo?: () => void) => setToast({ text, undo }), [])
@@ -87,10 +138,17 @@ export function App() {
     const sheet = panel.current
     const observer = new ResizeObserver(() => {
       sheet.closest<HTMLElement>('.app')?.style.setProperty('--sheet', `${sheet.offsetHeight}px`)
+      const height = sheet.offsetHeight
+      setSheetHeight((old) => (Math.abs(old - height) > 1 ? height : old))
     })
     observer.observe(sheet)
     return () => observer.disconnect()
   }, [camera.mobile])
+  useEffect(() => {
+    if (!camera.mobile || !platformRequest || collapsed) return
+    const frame = requestAnimationFrame(() => camera.fit(platformsAt(platformRequest.stopId).slice(0, 12), true))
+    return () => cancelAnimationFrame(frame)
+  }, [platformRequest?.stopId, camera.mobile, sheetHeight, collapsed])
   useEffect(() => {
     if (!toast) return
     const timer = setTimeout(() => setToast(undefined), toast.undo ? 6000 : 3200)
@@ -105,14 +163,11 @@ export function App() {
       message('Браузер не разрешил сохранить маршруты на устройстве')
     }
   }, [routes, message])
-  useEffect(() => {
-    if (following && vehicle) camera.follow(vehicle)
-  }, [vehicle, following, camera.follow])
 
   function update(change: Partial<RouteDraft>, undoable = false) {
     if (change.type === 'tram' && draft?.type !== 'tram' && !draft?.stopIds.length) {
       const { middle, frame, view } = camera
-      const stops = TRANSIT_STOPS.filter((s) => s.hasTram)
+      const stops = [...TRANSIT_STOPS, ...customStops].filter((s) => s.hasTram)
       const within = stops.filter(
         (s) =>
           Math.abs(s.x - middle.x) * view.zoom < frame.width * 0.4 &&
@@ -129,7 +184,12 @@ export function App() {
         : {
             ...e,
             draft: { ...e.draft, ...change },
-            undo: undoable ? [...e.undo.slice(-39), e.draft] : e.undo,
+            undo: undoable
+              ? [
+                  ...e.undo.slice(-39),
+                  { draft: e.draft, numberChanged: change.number !== undefined && change.number !== e.draft.number },
+                ]
+              : e.undo,
           }
     )
   }
@@ -141,8 +201,8 @@ export function App() {
         : {
             ...e,
             draft: {
-              ...e.undo[e.undo.length - 1],
-              number: e.draft.number,
+              ...e.undo[e.undo.length - 1].draft,
+              number: e.undo[e.undo.length - 1].numberChanged ? e.undo[e.undo.length - 1].draft.number : e.draft.number,
               customName: e.draft.customName,
               vehicleCount: e.draft.vehicleCount,
             },
@@ -158,18 +218,30 @@ export function App() {
   }, [])
   const cancel = useCallback(() => {
     setEditor(undefined)
+    setPlatformRequest(undefined)
+    setPlatformPreview(undefined)
+    setStopForm(undefined)
     setCollapsed(false)
   }, [])
 
   useEffect(() => {
     function shortcuts(e: KeyboardEvent) {
+      if (!help && stopForm && e.key === 'Escape') {
+        setStopForm(undefined)
+        setCollapsed(false)
+        return
+      }
       if (help || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return
+      if (stopForm) return
       if (editor && (e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
         e.preventDefault()
         undo()
       }
       if (e.key === 'Escape') {
-        if (collapsed) setCollapsed(false)
+        if (platformRequest) {
+          setPlatformRequest(undefined)
+          setPlatformPreview(undefined)
+        } else if (collapsed) setCollapsed(false)
         else if (editor) cancel()
         else back()
       }
@@ -182,7 +254,7 @@ export function App() {
     }
     window.addEventListener('keydown', shortcuts)
     return () => window.removeEventListener('keydown', shortcuts)
-  }, [editor, collapsed, undo, help, back, cancel])
+  }, [editor, collapsed, undo, help, back, cancel, platformRequest, !!stopForm])
 
   function create(from?: string) {
     setFollowing(false)
@@ -211,6 +283,7 @@ export function App() {
 
   function chooseStop(id: string, fromSearch = false) {
     const s = getStop(id)
+    if (!s || stopForm) return
     if (!draft) {
       setFollowing(false)
       setSelection({ stopId: id })
@@ -218,25 +291,164 @@ export function App() {
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
+    // По умолчанию остановка добавляется сразу: платформа подбирается автоматически.
+    // Конкретную платформу пользователь может изменить позже в строке остановки.
+    appendStop(id, null, null, fromSearch)
+  }
+
+  function appendStop(id: string, forward: number | null, backward: number | null, focus = false, errorPrefix = '') {
+    if (!draft) return false
+    const s = getStop(id)
     const ids = draft.stopIds
-    if (ids.some((i) => getStop(i).hasTram !== s.hasTram))
-      return message('Замените или очистите остановки другого типа')
-    if (ids[ids.length - 1] === id) return message('Эта остановка уже выбрана последней')
+    if (ids.some((i) => getStop(i).hasTram !== s.hasTram)) {
+      message(`${errorPrefix}Выберите остановку для этого вида транспорта.`)
+      return false
+    }
+    if (ids[ids.length - 1] === id) {
+      message('Эта остановка уже выбрана последней')
+      return false
+    }
     const closeLoop = ids.length >= 3 && id === ids[0]
     const next = closeLoop ? changeStops(draft, ids, 'loop') : changeStops(draft, [...ids, id])
+    if (!closeLoop) {
+      next.platforms[next.stopIds.length - 1] = forward
+      next.returnPlatforms[next.stopIds.length - 1] = backward
+    }
     const result = computeGeometry(next)
-    if (result.error) return message(result.error)
+    if (result.error) {
+      message(errorPrefix + result.error)
+      return false
+    }
     update(next, true)
     if (closeLoop) message('Кольцевой маршрут замкнут')
-    if (fromSearch) camera.focus(s, Math.max(0.35, camera.view.zoom))
+    if (focus) camera.focus(s, Math.max(0.35, camera.view.zoom))
+    return true
+  }
+
+  function previewPlatform(p?: Platform) {
+    setPlatformPreview(p)
+    if (p) camera.focus(p, Math.max(camera.view.zoom, 0.95))
+  }
+
+  function applyPlatform(id: string, forward: number | null, backward: number | null) {
+    if (!draft || !platformRequest) return
+    const options = platformsAt(id)
+    if (
+      (forward != null && !options.some((p) => p.stopId === id && p.node === forward)) ||
+      (backward != null && !options.some((p) => p.node === backward))
+    )
+      return message('Платформа не относится к выбранной остановке')
+    if (platformRequest.index == null) {
+      if (!appendStop(id, forward, backward)) return
+    } else {
+      const index = platformRequest.index,
+        ids = [...draft.stopIds]
+      ids[index] = id
+      const next = changeStops(draft, ids)
+      next.platforms[index] = forward
+      next.returnPlatforms[index] = backward
+      const g = computeGeometry(next)
+      if (g.error) return message(g.error)
+      update(next, true)
+    }
+    setPlatformRequest(undefined)
+    setPlatformPreview(undefined)
+  }
+
+  function commitCustomStops(next: CustomStop[]) {
+    try {
+      saveCustomStops(next)
+    } catch {
+      message('Не удалось сохранить остановку. Проверьте доступ браузера к локальному хранилищу.')
+      return false
+    }
+    setCustomStops(next)
+    setOwnedStops(next)
+    return true
+  }
+
+  function openStopEditor(owned?: CustomStop) {
+    if (routingBusy) return
+    setCollapsed(false)
+    if (stopForm) return
+    setFollowing(false)
+    setPlatformRequest(undefined)
+    setPlatformPreview(undefined)
+    setToast(undefined)
+    setStopForm(
+      owned
+        ? { id: owned.id, name: owned.name, hasTram: owned.hasTram, position: owned.position }
+        : { name: '', hasTram: draft?.type === 'tram' }
+    )
+    if (owned) camera.focus(owned, Math.max(camera.view.zoom, 0.65))
+  }
+
+  function changeStopForm(change: Partial<CustomStopForm>) {
+    setStopForm((current) => {
+      if (!current) return current
+      if (change.hasTram !== undefined && change.hasTram !== current.hasTram) {
+        if (stopLocked) return current
+        return { ...current, ...change, position: undefined, clicked: undefined }
+      }
+      return { ...current, ...change }
+    })
+  }
+
+  function placeStop(clicked: Point) {
+    if (!stopForm || stopLocked) return
+    changeStopForm({ clicked, position: snapStopPosition(clicked, stopForm.hasTram, camera.view.zoom) })
+  }
+
+  function saveStop() {
+    if (!stopForm?.position) return
+    const { id, name, hasTram, position } = stopForm
+    const custom = makeCustomStop({ id: id ?? newStopId(), name, hasTram, position })
+    if (!custom) return message('Укажите название и место остановки на карте.')
+    const next = id ? customStops.map((s) => (s.id === id ? custom : s)) : [custom, ...customStops]
+    if (!commitCustomStops(next)) return
+    setStopForm(undefined)
+    setCollapsed(false)
+    if (id) {
+      setRoutes((all) => all.map((r) => (r.data.stopIds.includes(id) ? (makeRoute(r.data, r.launchedAt) ?? r) : r)))
+      message('Изменения остановки сохранены')
+    } else if (draft && stopCompatible) {
+      if (appendStop(custom.id, null, null, false, 'Остановка сохранена, но не добавлена. '))
+        message(`«${custom.name}» добавлена в маршрут`)
+    } else {
+      if (!draft) {
+        setSelection({ stopId: custom.id })
+        camera.focus(custom)
+      }
+      message(`Остановка «${custom.name}» сохранена`)
+    }
+  }
+
+  function deleteSelectedStop() {
+    if (!stop || !isCustomStop(stop)) return
+    if (routes.some((r) => r.data.stopIds.includes(stop.id)) || draft?.stopIds.includes(stop.id)) {
+      message('Сначала удалите остановку из маршрутов, в которых она используется.')
+      return
+    }
+    if (!commitCustomStops(customStops.filter((s) => s.id !== stop.id))) return
+    back()
+    message(`Остановка «${stop.name}» удалена`, () =>
+      commitCustomStops([stop, ...customStops.filter((s) => s.id !== stop.id)])
+    )
   }
 
   function snapStops() {
     if (!draft) return
     const next: string[] = []
     for (const id of draft.stopIds) {
-      const stop = nearestStop(getStop(id), draft.type === 'tram')
-      if (stop && stop.id !== next[next.length - 1]) next.push(stop.id)
+      const s = getStop(id)
+      const tram = draft.type === 'tram'
+      const candidate = s.hasTram === tram ? s : nearestStop(s, tram)
+      const replacement = customStops.reduce(
+        (closest, owned) =>
+          owned.hasTram === tram && (!closest || distance(s, owned) < distance(s, closest)) ? owned : closest,
+        candidate
+      )
+      if (replacement && replacement.id !== next[next.length - 1]) next.push(replacement.id)
     }
     update(changeStops(draft, next), true)
     camera.fit(next.map(getStop))
@@ -261,9 +473,10 @@ export function App() {
 
   function launch() {
     if (!draft) return
+    if (isPlaceholderNumber(draft.number)) return message('Сначала выберите свободный номер вместо 00')
     const number = draft.number.trim() || defaultNumber(routes)
-    const created = makeRoute({ ...draft, number, id: editor?.id || `route-${Date.now()}`, visible: true }, time)
-    if (!created) return message('Не удалось связать остановки. Проверьте путь и направление.')
+    const created = makeRoute({ ...draft, number, id: editor?.id || `route-${Date.now()}`, visible: true }, clock.now())
+    if (!created) return message('Не удалось связать остановки. Проверьте платформы в обоих направлениях.')
     setRoutes((list) => [created, ...list.filter((r) => r.data.id !== created.data.id)])
     setEditor(undefined)
     showRoute(created)
@@ -312,34 +525,116 @@ export function App() {
     else camera.reset()
   }
 
+  const actions = useStableActions({
+    update,
+    chooseStop,
+    previewPlatform,
+    applyPlatform,
+    snapStops,
+    showRoute,
+    edit,
+    remove,
+    toggleVisibility,
+    chooseVehicle,
+    create: () => create(),
+    createFromStop: () => create(stop?.id),
+    editCurrent: () => {
+      if (route) edit(route)
+    },
+    removeCurrent: () => {
+      if (route) remove(route)
+    },
+    toggleFollow: () => setFollowing((f) => !f),
+    searchStop: (id: string) => chooseStop(id, true),
+    focusStop: (index: number) => {
+      if (draft)
+        camera.focus(platformPosition(draft.stopIds[index], draft.platforms?.[index] ?? geometry?.platforms[index]))
+    },
+    openPlatforms: (index: number) => {
+      if (!draft) return
+      const id = draft.stopIds[index]
+      setPlatformRequest({ stopId: id, index })
+      setPlatformPreview(undefined)
+      camera.fit(platformsAt(id).slice(0, 12), true)
+    },
+    cancelPlatforms: () => {
+      setPlatformRequest(undefined)
+      setPlatformPreview(undefined)
+    },
+    openHelp: () => setHelp(true),
+    createStop: () => openStopEditor(),
+    editStop: () => {
+      if (stop && isCustomStop(stop)) openStopEditor(stop)
+    },
+    deleteStop: deleteSelectedStop,
+    cancelStop: () => {
+      setStopForm(undefined)
+      setCollapsed(false)
+    },
+    area: (p?: Point) => (p ? camera.focus(p, 0.32) : camera.reset()),
+    launch,
+  })
   const mode = draft ? 'builder' : route || stop ? 'details' : 'catalog'
+  const platformOptions = useMemo(
+    () => (platformRequest ? platformsAt(platformRequest.stopId) : undefined),
+    [platformRequest, customStops]
+  )
   return (
     <main className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
       <div className="panel-anchor">
         <aside className="panel" ref={panel} aria-label="Панель транспорта" inert={collapsed}>
-          {draft && editor && geometry ? (
+          {stopForm ? (
+            <CustomStopEditor
+              form={stopForm}
+              point={stopPoint}
+              locked={stopLocked}
+              inRoute={!!draft}
+              compatible={stopCompatible}
+              onChange={changeStopForm}
+              onCancel={actions.cancelStop}
+              onSave={saveStop}
+            />
+          ) : draft && platformRequest ? (
+            <PlatformPicker
+              key={`${platformRequest.stopId}:${platformRequest.index}`}
+              request={platformRequest}
+              draft={draft}
+              preview={platformPreview}
+              onPreview={actions.previewPlatform}
+              onApply={actions.applyPlatform}
+              onCancel={actions.cancelPlatforms}
+            />
+          ) : draft && editor && geometry ? (
             <RouteBuilderPanel
               editing={!!editor.id}
+              busy={routingBusy}
+              editingId={editor.id}
+              routes={routes}
+              customStops={customStops}
               draft={draft}
-              center={camera.middle}
+              center={settledMiddle}
               geometry={geometry}
-              onUpdate={update}
-              onSave={launch}
+              onUpdate={actions.update}
+              onSave={actions.launch}
               onUndo={undo}
               canUndo={editor.undo.length > 0}
               onCancel={cancel}
-              onPick={(id) => chooseStop(id, true)}
-              onSnap={snapStops}
-              onFocus={(id) => camera.focus(getStop(id))}
+              onPick={actions.searchStop}
+              onSnap={actions.snapStops}
+              onFocus={actions.focusStop}
+              onPlatforms={actions.openPlatforms}
+              onCreateStop={actions.createStop}
             />
           ) : stop ? (
             <StopPanel
               stop={stop}
               routes={routes}
               vehicles={vehicles}
-              onRoute={showRoute}
+              onRoute={actions.showRoute}
               onBack={back}
-              onCreate={() => create(stop.id)}
+              onCreate={actions.createFromStop}
+              onEdit={actions.editStop}
+              onDelete={actions.deleteStop}
             />
           ) : route ? (
             <RoutePanel
@@ -347,24 +642,25 @@ export function App() {
               vehicles={vehicles}
               vehicle={vehicle}
               following={following}
-              onToggleFollow={() => setFollowing((f) => !f)}
-              onStop={(id) => chooseStop(id, true)}
-              onVehicle={chooseVehicle}
-              onEdit={() => edit(route)}
-              onDelete={() => remove(route)}
+              onToggleFollow={actions.toggleFollow}
+              onStop={actions.searchStop}
+              onVehicle={actions.chooseVehicle}
+              onEdit={actions.editCurrent}
+              onDelete={actions.removeCurrent}
               onBack={back}
             />
           ) : (
             <Catalog
               routes={routes}
-              center={camera.middle}
-              onHelp={() => setHelp(true)}
-              onSelect={showRoute}
-              onEdit={edit}
-              onCreate={() => create()}
-              onStop={(id) => chooseStop(id, true)}
-              onToggle={toggleVisibility}
-              onArea={(p) => (p ? camera.focus(p, 0.32) : camera.reset())}
+              customStops={customStops}
+              center={settledMiddle}
+              onHelp={actions.openHelp}
+              onSelect={actions.showRoute}
+              onEdit={actions.edit}
+              onCreate={actions.create}
+              onStop={actions.searchStop}
+              onToggle={actions.toggleVisibility}
+              onArea={actions.area}
             />
           )}
         </aside>
@@ -401,7 +697,7 @@ export function App() {
           setSpeed(s)
           setPaused(false)
         }}
-        isTram={draft?.type === 'tram'}
+        isTram={stopForm ? stopForm.hasTram : draft?.type === 'tram'}
         building={!!draft}
         view={camera.view}
         onZoom={camera.zoomBy}
@@ -409,17 +705,36 @@ export function App() {
         locating={locating}
         onReset={reset}
         hasRoute={draft ? draft.stopIds.length > 0 : !!route}
-        onHelp={() => setHelp(true)}
+        onHelp={actions.openHelp}
+        creatingStop={!!stopForm}
+        onCreateStop={actions.createStop}
+        createStopDisabled={routingBusy}
       />
       <TransitMap
         view={camera.view}
         layers={layers}
         routes={routes}
-        vehicles={vehicles}
+        clock={clock}
+        followingId={following ? selection.vehicleId : undefined}
+        onFollow={camera.follow}
+        platformOptions={platformOptions}
+        previewPlatform={platformPreview?.node}
+        onPlatform={previewPlatform}
         route={editor ? undefined : route}
         selected={editor ? undefined : stop?.id}
         selectedVehicle={editor ? undefined : vehicle}
         location={location}
+        customStops={customStops}
+        stopPlacement={
+          stopForm
+            ? {
+                tram: stopForm.hasTram,
+                clicked: stopForm.clicked,
+                snapped: stopPoint,
+                onPlace: stopLocked ? undefined : placeStop,
+              }
+            : undefined
+        }
         draft={draft}
         geometry={geometry}
         onMove={(c) => {
@@ -427,13 +742,14 @@ export function App() {
           camera.move(c)
         }}
         onSelectRoute={showRoute}
-        onVehicle={chooseVehicle}
+        onVehicle={(id) => chooseVehicle(routes.flatMap((r) => vehiclesAt(r, clock.now())).find((v) => v.id === id))}
         onStop={chooseStop}
         message={message}
         onBlank={() => {
           if (!editor && (route || stop)) back()
         }}
         onEditLegs={(legs) => update({ legs }, true)}
+        onRoutingBusy={setRoutingBusy}
       />
       {toast && (
         <div key={toast.text} className="toast" role="status">

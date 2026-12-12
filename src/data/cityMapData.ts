@@ -1,6 +1,6 @@
 import { gunzipSync, strToU8 } from 'fflate'
 import binary from './moscow.bin?url&inline'
-import type { Point, TransitStop, View } from '../types/transit'
+import type { CustomStop, Point, TransitStop, View } from '../types/transit'
 
 export interface Edge {
   id: number
@@ -34,6 +34,8 @@ export interface Chunk {
   end: number
   path?: Path2D
 }
+
+export type MapPaintData = { raw: Uint8Array; chunks: Omit<Chunk, 'path'>[]; edges: Edge[] }
 
 // The same OSM geometry is used to paint the streets, route and animate.
 // See tools/prepare-map.py for the format and original ODbL data source.
@@ -76,6 +78,16 @@ export const TRANSIT_STOPS: TransitStop[] = info.stops.map(([x, y, id, name, nod
   hasTram: id[0] === 't',
 }))
 export const stopMap = new Map(TRANSIT_STOPS.map((s) => [s.id, s]))
+let customIds: string[] = []
+export function setCustomStops(stops: readonly CustomStop[]) {
+  for (const id of customIds) stopMap.delete(id)
+  customIds = []
+  for (const stop of stops) {
+    if (stopMap.has(stop.id)) continue
+    stopMap.set(stop.id, stop)
+    customIds.push(stop.id)
+  }
+}
 export const getStop = (id: string) => stopMap.get(id)!
 export const nodeCount = uint()
 const edgeCount = uint()
@@ -163,6 +175,10 @@ export function getPath(chunk: Chunk) {
   }
   chunk.path = path
   return path
+}
+
+export function getPaintData(): MapPaintData {
+  return { raw, chunks: chunks.map(({ path: _path, ...chunk }) => chunk), edges }
 }
 
 export const project = (lon: number, lat: number) => ({ x: (lon - 37.62) * 62790, y: (55.75 - lat) * 111340 })

@@ -7,19 +7,22 @@ import {
   EyeOff,
   LocateFixed,
   MapPin,
+  MapPinPlus,
   Navigation2,
   Pencil,
   Plus,
   Radio,
   Trash2,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import logo from '../assets/mark.svg?inline'
 import illustration from '../assets/transit.webp'
 import { getStop, info } from '../data/cityMapData'
 import {
   TRANSPORT_META,
   TRANSPORT_ORDER,
+  isCustomStop,
+  type CustomStop,
   type Point,
   type TransitRoute,
   type TransitStop,
@@ -29,9 +32,12 @@ import {
 import { arrivalText, formatDistance, minutes, stopArrivals, stopsText } from '../utils/simulation'
 import { RouteBadge, TransportGlyph } from './TransportIcons'
 import { findStops, normalize, SearchField, StopResults } from './Search'
+import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
+import { platformSummary } from '../utils/platforms'
 
 interface CatalogProps {
   routes: TransitRoute[]
+  customStops: readonly CustomStop[]
   center: Point
   onArea: (p?: Point) => void
   onSelect: (r: TransitRoute) => void
@@ -44,6 +50,7 @@ interface CatalogProps {
 
 export function Catalog({
   routes,
+  customStops,
   center,
   onArea,
   onSelect,
@@ -56,7 +63,7 @@ export function Catalog({
   const [district, setDistrict] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<TransportType | ''>('')
-  const stops = useMemo(() => findStops(query, center), [query, center])
+  const stops = useMemo(() => findStops(query, center, undefined, customStops), [query, center, customStops])
   const filtered = useMemo(
     () =>
       routes.filter((r) => {
@@ -119,7 +126,7 @@ export function Catalog({
     )
   }
 
-  const empty = !routes.length && !query
+  const empty = !routes.length && !customStops.length && !query
   return (
     <>
       <div className="catalog-head px-panel">
@@ -161,6 +168,14 @@ export function Catalog({
         </div>
       ) : (
         <div className="scroll-body catalog-list px-panel">
+          {!query && customStops.length > 0 && (
+            <>
+              <h3 className="flex items-center gap-2">
+                Мои остановки <span className="small-count">{customStops.length}</span>
+              </h3>
+              <StopResults stops={customStops} onChoose={onStop} center={center} />
+            </>
+          )}
           {!!stops.length && (
             <>
               <h3>Остановки</h3>
@@ -195,7 +210,7 @@ export function Catalog({
           {filtered.map((r) => (
             <div key={r.data.id} className={`list-row route-row ${r.data.visible ? '' : 'dimmed'}`}>
               <button className="flex gap-3 flex-1 min-w-0 items-start text-left" onClick={() => onSelect(r)}>
-                <RouteBadge type={r.data.type} number={r.data.number} />
+                <RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} />
                 <span className="min-w-0">
                   <strong className="line-clamp-2">{r.name}</strong>
                   <small>
@@ -215,7 +230,9 @@ export function Catalog({
               </button>
             </div>
           ))}
-          {!filtered.length && !stops.length && <p className="message">Ничего не найдено</p>}
+          {!filtered.length && !stops.length && (query || !customStops.length) && (
+            <p className="message">Ничего не найдено</p>
+          )}
         </div>
       )}
       <div className={`catalog-actions px-panel ${empty ? '' : 'with-routes'}`}>
@@ -239,10 +256,13 @@ interface StopProps {
   onBack: () => void
   onRoute: (route: TransitRoute) => void
   onCreate: () => void
+  onEdit?: () => void
+  onDelete?: () => void
 }
 
-export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate }: StopProps) {
+export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, onEdit, onDelete }: StopProps) {
   const arrivals = stopArrivals(stop.id, routes, vehicles)
+  const custom = isCustomStop(stop) ? stop : undefined
   return (
     <>
       <div className="panel-head">
@@ -250,6 +270,16 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate }:
           <ArrowLeft size={20} />
           Мои маршруты
         </button>
+        {custom && (
+          <div className="ml-auto flex gap-1">
+            <button className="icon-button" title="Изменить остановку" onClick={onEdit}>
+              <Pencil size={18} />
+            </button>
+            <button className="icon-button danger" title="Удалить остановку" onClick={onDelete}>
+              <Trash2 size={18} />
+            </button>
+          </div>
+        )}
       </div>
       <div className="scroll-body px-panel">
         <div className="flex items-start gap-3 pb-5">
@@ -257,8 +287,22 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate }:
             <TransportGlyph type={stop.hasTram ? 'tram' : 'bus'} size={24} />
           </span>
           <div className="min-w-0">
-            <div className="subtle mb-1">{stop.hasTram ? 'Трамвайная остановка' : 'Остановка'}</div>
+            <div className="subtle mb-1">
+              {custom
+                ? stop.hasTram
+                  ? 'Своя трамвайная остановка'
+                  : 'Своя остановка'
+                : stop.hasTram
+                  ? 'Трамвайная остановка'
+                  : 'Остановка'}
+            </div>
             <h2>{stop.name}</h2>
+            {custom && (
+              <p className="own-stop-detail">
+                <MapPinPlus size={14} />
+                {custom.attachment.roadName}
+              </p>
+            )}
           </div>
         </div>
         <div className="border-t border-black/8 pt-4 pb-2">
@@ -266,7 +310,7 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate }:
           {arrivals.length ? (
             arrivals.map(({ route: r, to, times }, i) => (
               <button className="list-row" key={`${r.data.id}-${i}`} onClick={() => onRoute(r)}>
-                <RouteBadge type={r.data.type} number={r.data.number} />
+                <RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} />
                 <strong className="flex-1 min-w-0 truncate">{to}</strong>
                 <div className="arrival-time">
                   {arrivalText(times[0])}
@@ -315,7 +359,7 @@ export function RoutePanel({
   following,
 }: RouteProps) {
   const { data } = r,
-    meta = TRANSPORT_META[data.type]
+    meta = routeAppearance(data)
   const trip = vehicle?.trip || r.forward
   const stops = trip.geometry.stopIds
   const fleet = vehicles.filter((v) => v.route === r)
@@ -332,12 +376,17 @@ export function RoutePanel({
       </div>
       <div className="scroll-body px-panel">
         <div className="flex items-start gap-3">
-          <RouteBadge type={data.type} number={data.number} />
+          <RouteBadge type={data.type} number={data.number} {...meta} />
           <div className="min-w-0">
             <h2 className="route-name">{r.name}</h2>
             <div className="subtle mt-1.5">
               {meta.label} · {formatDistance(trip.geometry.length)} · {minutes(trip.duration - trip.dwell)}
             </div>
+            {data.category && (
+              <div className="subtle mt-1">
+                {CATEGORIES[data.category].label} · сектор {data.sector}
+              </div>
+            )}
           </div>
         </div>
         <h3 className="flex items-center gap-2 mt-6 mb-2.5">
@@ -383,7 +432,10 @@ export function RoutePanel({
             const passed = vehicle && i < vehicle.segment
             return (
               <button className={`itinerary-row ${passed ? 'past' : ''}`} key={i} onClick={() => onStop(id)}>
-                <span>{getStop(id).name}</span>
+                <span>
+                  {getStop(id).name}
+                  <small className="itinerary-platform">{platformSummary(id, trip.geometry.platforms[i])}</small>
+                </span>
                 {vehicle && !passed ? (
                   <span className="arrival-time">{arrivalText(trip.arrivals[i] - vehicle.phase)}</span>
                 ) : (
@@ -403,3 +455,7 @@ export function RoutePanel({
     </>
   )
 }
+
+export const MemoCatalog = memo(Catalog)
+export const MemoRoutePanel = memo(RoutePanel)
+export const MemoStopPanel = memo(StopPanel)

@@ -1,7 +1,7 @@
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { TRANSIT_STOPS } from '../data/cityMapData'
-import type { Point, TransitStop } from '../types/transit'
+import { isCustomStop, type CustomStop, type Point, type TransitStop } from '../types/transit'
 import { distance } from '../utils/routingEngine'
 import { formatDistance } from '../utils/simulation'
 import { TransportGlyph } from './TransportIcons'
@@ -13,10 +13,11 @@ export const normalize = (s: string) =>
     .replace(/[«».,"'\s-]/g, '')
 const searchIndex = TRANSIT_STOPS.map((stop) => ({ stop, key: normalize(stop.name) }))
 
-export function findStops(query: string, center: Point, tram?: boolean) {
+export function findStops(query: string, center: Point, tram?: boolean, customStops: readonly CustomStop[] = []) {
   const key = normalize(query)
   if (!key) return []
   return searchIndex
+    .concat(customStops.map((stop) => ({ stop, key: normalize(stop.name) })))
     .filter((x) => (tram === undefined || x.stop.hasTram === tram) && x.key.includes(key))
     .map((x) => ({ ...x.stop, priority: (x.key.startsWith(key) ? 0 : 5000) + distance(x.stop, center) }))
     .sort((a, b) => a.priority - b.priority)
@@ -73,7 +74,7 @@ export function StopResults({
   center,
   editing,
 }: {
-  stops: TransitStop[]
+  stops: readonly TransitStop[]
   onChoose: (id: string) => void
   center: Point
   editing?: boolean
@@ -88,7 +89,15 @@ export function StopResults({
           <span className="flex-1 min-w-0">
             <strong>{s.name}</strong>
             <small>
-              {s.hasTram ? 'Трамвай' : 'Остановка'} · {formatDistance(distance(s, center))} от центра карты
+              {isCustomStop(s)
+                ? s.hasTram
+                  ? 'Своя трамвайная'
+                  : 'Своя остановка'
+                : s.hasTram
+                  ? 'Трамвай'
+                  : 'Остановка'}
+              {' · '}
+              {formatDistance(distance(s, center))} от центра карты
             </small>
           </span>
           {editing ? <span className="add-word">Добавить</span> : <ArrowUpRight size={17} className="muted" />}
@@ -103,6 +112,7 @@ export function StopSearch({
   setQuery,
   onChoose,
   tram,
+  customStops,
   center,
   children,
 }: {
@@ -110,10 +120,11 @@ export function StopSearch({
   setQuery: (s: string) => void
   onChoose: (id: string) => void
   tram: boolean
+  customStops: readonly CustomStop[]
   center: Point
   children: ReactNode
 }) {
-  const matches = useMemo(() => findStops(query, center, tram), [center, query, tram])
+  const matches = useMemo(() => findStops(query, center, tram, customStops), [center, query, tram, customStops])
   const choose = (id: string) => {
     onChoose(id)
     setQuery('')

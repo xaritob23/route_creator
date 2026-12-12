@@ -57,10 +57,20 @@ export function TransportGlyph({
   )
 }
 
-export function RouteBadge({ type, number }: { type: TransportType; number: string }) {
+export function RouteBadge({
+  type,
+  number,
+  color,
+  textColor,
+}: {
+  type: TransportType
+  number: string
+  color?: string
+  textColor?: string
+}) {
   const meta = TRANSPORT_META[type]
   return (
-    <span className="route-badge" style={{ backgroundColor: meta.color, color: meta.textColor }}>
+    <span className="route-badge" style={{ backgroundColor: color || meta.color, color: textColor || meta.textColor }}>
       <TransportGlyph type={type} size={18} />
       {number}
     </span>

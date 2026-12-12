@@ -5,6 +5,7 @@ import {
   Layers3,
   LocateFixed,
   MapPin,
+  MapPinPlus,
   Minus,
   MousePointer2,
   Move,
@@ -40,6 +41,9 @@ interface ControlsProps {
   onReset: () => void
   hasRoute: boolean
   onHelp: () => void
+  creatingStop: boolean
+  onCreateStop: () => void
+  createStopDisabled: boolean
 }
 
 const options = [
@@ -66,6 +70,9 @@ export function MapControls({
   onReset,
   hasRoute,
   onHelp,
+  creatingStop,
+  onCreateStop,
+  createStopDisabled,
 }: ControlsProps) {
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
@@ -115,6 +122,17 @@ export function MapControls({
             </button>
           ))}
         </div>
+        <button
+          className="map-control create-stop-control"
+          aria-label="Создать остановку"
+          title="Создать остановку"
+          aria-pressed={creatingStop}
+          disabled={createStopDisabled}
+          onClick={onCreateStop}
+        >
+          <MapPinPlus size={20} strokeWidth={2} />
+          <span>Создать остановку</span>
+        </button>
         <div className="relative" ref={wrap}>
           <button
             className="map-control layers-button"
@@ -226,7 +244,8 @@ export function Help({ close }: { close: () => void }) {
             <h3>Отметьте остановки</h3>
             <p>
               Нажимайте на значки остановок по порядку или найдите нужную в поиске. Приблизьте карту, чтобы увидеть
-              больше остановок.
+              больше остановок. Чтобы добавить свою, нажмите «Создать остановку». Обычная остановка привязывается к
+              дороге, трамвайная только к рельсам. При необходимости платформу можно изменить в редакторе маршрута.
             </p>
           </div>
         </div>
@@ -247,6 +266,10 @@ export function Help({ close }: { close: () => void }) {
             </p>
           </div>
         </div>
+        <p className="help-info mt-4">
+          В настройках маршрута доступен генератор «Магистраль»: категория, один из девяти секторов Москвы и случайный
+          номер. Цифровая часть проверяется без учёта букв. Если она занята, генерация заканчивается номером 00.
+        </p>
         <div className="legend">
           {TRANSPORT_ORDER.map((t) => (
             <span key={t}>

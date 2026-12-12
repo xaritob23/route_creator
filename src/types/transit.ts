@@ -1,5 +1,6 @@
 export type TransportType = 'bus' | 'trolleybus' | 'tram' | 'marshrutka' | 'electrobus'
 export type Direction = 'bidirectional' | 'oneway' | 'loop'
+export type RouteCategory = 'social' | 'local' | 'magistral' | 'express'
 export type Point = { x: number; y: number }
 export type Camera = Point & { zoom: number }
 export type View = Camera & { width: number; height: number }
@@ -33,6 +34,28 @@ export interface ViaPoint extends Point {
   segment: number
 }
 
+export interface StopAttachment {
+  edgeId: number
+  segment: number
+  fraction: number
+}
+
+export interface CustomStopRecord {
+  id: string
+  name: string
+  hasTram: boolean
+  position: StopAttachment
+}
+
+export interface CustomStop extends TransitStop, CustomStopRecord {
+  attachment: ViaPoint
+  opposite?: ViaPoint
+}
+
+// Local platform IDs for the two sides of a custom stop, not OSM node indices.
+export const CUSTOM_PLATFORM = { primary: -1, opposite: -2 } as const
+export const isCustomStop = (stop: TransitStop): stop is CustomStop => 'attachment' in stop
+
 export interface RouteDraft {
   number: string
   customName: string
@@ -41,6 +64,11 @@ export interface RouteDraft {
   vehicleCount: number
   stopIds: string[]
   legs: ViaPoint[][]
+  platforms?: (number | null)[]
+  returnPlatforms?: (number | null)[]
+  category?: RouteCategory
+  sector?: number
+  routeColor?: string
 }
 
 export interface RouteData extends RouteDraft {
@@ -62,6 +90,7 @@ export interface Geometry {
   distances: number[]
   length: number
   sections: Section[]
+  platforms: number[]
   error?: string
 }
 

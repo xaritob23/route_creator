@@ -1,11 +1,22 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useCallback, type PointerEvent } from 'react'
+import { Crosshair } from 'lucide-react'
 import { getStop, toMap, toScreen } from '../data/cityMapData'
-import { labelsReady, paintLabels, visibleStops, type Marker } from '../map/labels'
-import { paintMap } from '../map/paintMap'
+import { visibleStops, type Marker } from '../map/labels'
+import { useMapBuffer } from '../map/useMapBuffer'
+import { VehicleLayer } from './VehicleLayer'
+import { RouteLayer } from './RouteLayer'
+import { MapLabels } from './MapLabels'
+import { requestRoutePreview, type RoutePreview } from '../utils/routingPreview'
+import { routeAppearance } from '../utils/routeAppearance'
+import type { SimulationClock } from '../utils/simulationClock'
+import { vehiclesAt } from '../utils/simulation'
+import type { Platform } from '../utils/platforms'
 import { anchoredZoom } from '../map/useCamera'
 import {
   TRANSPORT_META,
+  isCustomStop,
   type Camera,
+  type CustomStop,
   type Geometry,
   type Layers,
   type Point,
@@ -15,139 +26,89 @@ import {
   type ViaPoint,
   type View,
 } from '../types/transit'
-import {
-  distance,
-  hitRoute,
-  interpolate,
-  modifyVia,
-  previewVia,
-  snapToRoad,
-  type ViaChange,
-} from '../utils/routingEngine'
+import { distance, hitRoute, interpolate, modifyVia, snapToRoad, type ViaChange } from '../utils/routingEngine'
 import { TransportGlyph } from './TransportIcons'
 
 interface Props {
   view: View
   layers: Layers
   routes: TransitRoute[]
-  vehicles: Vehicle[]
+  customStops: readonly CustomStop[]
+  clock: SimulationClock
+  followingId?: string
+  onFollow: (p: Point) => void
+  platformOptions?: Platform[]
+  previewPlatform?: number
+  onPlatform: (p: Platform) => void
   route?: TransitRoute
   selected?: string
   selectedVehicle?: Vehicle
   location?: Point
   draft?: RouteDraft
   geometry?: Geometry
+  stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
   onMove: (p: Camera) => void
   onStop: (id: string) => void
-  onVehicle: (v: Vehicle) => void
+  onVehicle: (id: string) => void
   onSelectRoute: (r: TransitRoute) => void
   onEditLegs: (legs: ViaPoint[][]) => void
+  onRoutingBusy: (busy: boolean) => void
   onBlank: () => void
   message: (text: string) => void
 }
 
-const Basemap = memo(function Basemap({
-  v,
-  layers,
+const StopMarkers = memo(function StopMarkers({
+  base,
   markers,
+  highlighted,
+  selected,
   tram,
+  color,
+  textColor,
+  onStop,
+  hidden,
 }: {
-  v: View
-  layers: Layers
+  base: View
   markers: Marker[]
-  tram: boolean
+  highlighted: Map<string, Point>
+  selected?: string
+  tram?: boolean
+  color?: string
+  textColor?: string
+  onStop: (id: string) => void
+  hidden: Set<string>
 }) {
-  const base = useRef<HTMLCanvasElement>(null)
-  const labels = useRef<HTMLCanvasElement>(null)
-  const [loaded, setLoaded] = useState(false)
-  useEffect(() => {
-    labelsReady.then(() => setLoaded(true))
-  }, [])
-  useLayoutEffect(() => {
-    paintMap(base.current!, v, layers.rails, tram)
-  }, [v, layers.rails, tram])
-  useLayoutEffect(() => {
-    paintLabels(labels.current!, v, markers, layers.names, layers.metro)
-  }, [v, markers, layers.names, layers.metro, loaded])
   return (
     <>
-      <canvas aria-hidden="true" ref={base} />
-      <canvas aria-hidden="true" ref={labels} />
+      {markers.map(({ stop, order }) => {
+        if (hidden.has(stop.id)) return null
+        const { x, y } = toScreen(base, highlighted.get(stop.id) || stop)
+        const incompatible = tram !== undefined && tram !== stop.hasTram
+        const custom = isCustomStop(stop)
+        const kind = custom ? 'Своя остановка' : 'Остановка'
+        return (
+          <button
+            key={stop.id}
+            data-stop={stop.id}
+            data-mode={stop.hasTram ? 'tram' : 'bus'}
+            data-custom={custom || undefined}
+            className={`map-stop ${stop.hasTram ? 'tram' : ''} ${order ? 'ordered' : ''} ${stop.id === selected ? 'selected' : ''} ${custom ? 'own-stop' : ''}`}
+            aria-label={`${kind} ${stop.name}${stop.hasTram ? ', трамвай' : ''}`}
+            onClick={(e) => {
+              if (!e.detail) onStop(stop.id)
+            }}
+            style={{
+              left: x,
+              top: y,
+              backgroundColor: incompatible ? '#81838c' : order ? color : undefined,
+              color: order && !incompatible ? textColor : undefined,
+            }}
+          >
+            {order || <TransportGlyph type={stop.hasTram ? 'tram' : 'bus'} size={15} />}
+          </button>
+        )
+      })}
     </>
-  )
-})
-
-// Retain a little more map than is visible. Camera gestures and vehicle
-// following can then move two cached canvases instead of painting a city
-// for every pointer event. Refresh on reaching the edge or settling a zoom.
-function buffered(v: View) {
-  return {
-    ...v,
-    width: v.width + 2 * Math.min(285, Math.ceil(v.width * 0.24)),
-    height: v.height + 2 * Math.min(200, Math.ceil(v.height * 0.24)),
-  }
-}
-
-function useMapBuffer(v: View) {
-  const [base, setBase] = useState(() => buffered(v))
-  const ratio = v.zoom / base.zoom
-  const dx = (base.x - v.x) * v.zoom,
-    dy = (base.y - v.y) * v.zoom
-  const marginX = (base.width * ratio - v.width) / 2
-  const marginY = (base.height * ratio - v.height) / 2
-  if (Math.abs(dx) > marginX || Math.abs(dy) > marginY || ratio > 2.1) setBase(buffered(v))
-  useEffect(() => {
-    if (ratio === 1 && Math.abs(dx) < marginX / 2 && Math.abs(dy) < marginY / 2) return
-    const settle = setTimeout(() => setBase(buffered(v)), 120)
-    return () => clearTimeout(settle)
-  }, [ratio, v, marginX, marginY, dx, dy])
-  return { base, transform: `translate3d(${dx - marginX}px, ${dy - marginY}px, 0) scale(${ratio})` }
-}
-
-const RouteLine = memo(function RouteLine({
-  v,
-  g,
-  color,
-  faint,
-  active,
-}: {
-  v: View
-  g: Geometry
-  color: string
-  faint?: boolean
-  active?: boolean
-}) {
-  if (g.points.length < 2) return null
-  const projected = g.points.map((p) => toScreen(v, p))
-  const line = projected.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-  const arrows: string[] = []
-  if (active) {
-    let step = 64
-    for (let i = 1; i < projected.length; i++) {
-      const a = projected[i - 1],
-        b = projected[i]
-      const d = distance(a, b)
-      if (!d) continue
-      while (step < d) {
-        const p = interpolate(a, b, step / d)
-        if (p.x > 0 && p.x < v.width && p.y > 0 && p.y < v.height) {
-          const dx = ((b.x - a.x) / d) * 2.6,
-            dy = ((b.y - a.y) / d) * 2.6
-          arrows.push(`M${p.x - dx - dy} ${p.y - dy + dx}L${p.x + dx} ${p.y + dy}L${p.x - dx + dy} ${p.y - dy - dx}`)
-        }
-        step += 104
-      }
-      step -= d
-    }
-  }
-  return (
-    <g strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={faint ? 0.46 : 1}>
-      <polyline points={line} stroke="white" strokeWidth={active ? 10 : 7.5} />
-      <polyline points={line} stroke={color} strokeWidth={active ? 6.7 : 4.8} />
-      {arrows.length > 0 && (
-        <path d={arrows.join('')} stroke={color === '#ffcc06' ? '#563800' : 'white'} strokeWidth="1.8" />
-      )}
-    </g>
   )
 })
 
@@ -174,19 +135,62 @@ function targetInfo(el: EventTarget) {
 }
 
 export function TransitMap(props: Props) {
-  const { view: v, layers, routes, vehicles, route, selected, selectedVehicle, location, draft, geometry } = props
-  const { base, transform } = useMapBuffer(v)
+  const {
+    view: v,
+    layers,
+    routes,
+    clock,
+    route,
+    selected,
+    selectedVehicle,
+    location,
+    draft,
+    geometry,
+    customStops,
+    stopPlacement,
+  } = props
+  const tram = draft && draft.type === 'tram'
+  const placing = !!stopPlacement?.onPlace
+  const onStopRef = useRef(props.onStop)
+  onStopRef.current = props.onStop
+  const pickStop = useCallback((id: string) => onStopRef.current(id), [])
+  const { base, canvas, transform } = useMapBuffer(v, layers.rails, stopPlacement?.tram ?? !!tram)
+  const resolveVehicle = (id?: string) =>
+    id ? routes.flatMap((r) => vehiclesAt(r, clock.now())).find((c) => c.id === id) : undefined
   const [tip, setTip] = useState<Tip | null>(null)
   const [drag, setDrag] = useState<Drag>()
+  const [preview, setPreview] = useState<RoutePreview>()
+  const [solving, setSolving] = useState(false)
+  const latestDrag = useRef(drag)
+  const latestDraft = useRef(draft)
+  latestDrag.current = drag
+  latestDraft.current = draft
+  const previewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [panning, setPanning] = useState(false)
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture | null>(null)
-  const tram = draft && draft.type === 'tram'
-  const meta = draft ? TRANSPORT_META[draft.type] : route ? TRANSPORT_META[route.data.type] : undefined
-  const preview = useMemo(() => {
-    if (!draft || !drag?.via) return
-    return previewVia(draft, drag, drag.via)
+  const meta = draft ? routeAppearance(draft) : route ? routeAppearance(route.data) : undefined
+  useEffect(() => {
+    if (!draft || !drag?.via) {
+      setPreview(undefined)
+      return
+    }
+    if (previewTimer.current) return
+    previewTimer.current = setTimeout(() => {
+      previewTimer.current = undefined
+      const target = latestDrag.current,
+        route = latestDraft.current
+      if (target?.via && route)
+        void requestRoutePreview(route, target, target.via).then((result) => {
+          if (result && latestDrag.current && latestDraft.current === route) setPreview(result)
+        })
+    }, 80)
   }, [draft, drag])
+  useEffect(() => () => clearTimeout(previewTimer.current), [])
+  useEffect(() => {
+    props.onRoutingBusy(!!drag || solving)
+    return () => props.onRoutingBusy(false)
+  }, [!!drag, solving, props.onRoutingBusy])
   const display = preview && !preview.geometry.error ? preview.geometry : geometry
   const chosen = geometry || selectedVehicle?.trip.geometry || route?.forward.geometry
   const circular = (draft?.direction ?? route?.data.direction) === 'loop'
@@ -203,13 +207,31 @@ export function TransitMap(props: Props) {
     return locations
   }, [chosen, circular])
   const markers = useMemo(
-    () => visibleStops(base, tram, !!draft || layers.stops, highlighted, selected),
-    [base, tram, !!draft, layers.stops, highlighted, selected]
+    () => visibleStops(base, tram, !!draft || layers.stops, highlighted, selected, customStops),
+    [base, tram, !!draft, layers.stops, highlighted, selected, customStops]
   )
+  const hiddenMarkers = useMemo(() => new Set(props.platformOptions?.map((p) => p.stopId)), [props.platformOptions])
+  const platformPins = useMemo(() => {
+    const placed: Point[] = []
+    return (props.platformOptions || []).flatMap((p) => {
+      const anchor = toScreen(v, p)
+      if (anchor.x < -35 || anchor.x > v.width + 35 || anchor.y < -35 || anchor.y > v.height + 35) return []
+      let point = anchor,
+        step = 0
+      while (placed.some((q) => distance(q, point) < 37) && step < 32) {
+        step++
+        const angle = step * 2.4,
+          radius = Math.ceil(step / 8) * 39
+        point = { x: anchor.x + Math.cos(angle) * radius, y: anchor.y + Math.sin(angle) * radius }
+      }
+      placed.push(point)
+      return [{ p, anchor, point }]
+    })
+  }, [props.platformOptions, v])
 
   useEffect(() => {
     setTip(null)
-  }, [v, draft, selected, route, layers])
+  }, [v, draft, selected, route, layers, !!stopPlacement])
   useEffect(() => {
     const cancel = () => {
       gesture.current = null
@@ -234,7 +256,18 @@ export function TransitMap(props: Props) {
       setDrag(undefined)
       return
     }
+    if (stopPlacement) {
+      gesture.current = { view: v, start: p, moved: false }
+      return
+    }
     const info = targetInfo(e.target)
+    if (!draft && !info.vehicle) {
+      const vehicle = routes
+        .filter((r) => r.data.visible)
+        .flatMap((r) => vehiclesAt(r, clock.now()))
+        .find((c) => distance(p, toScreen(v, c)) <= 22)
+      if (vehicle) info.vehicle = vehicle.id
+    }
     if (geometry && !info.change && !info.vehicle && (!info.stop || !highlighted.has(info.stop))) {
       const hit = hitRoute(geometry, toMap(v, p), (e.pointerType === 'touch' ? 18 : 12) / v.zoom)
       if (hit) info.change = { leg: hit.leg, index: hit.index, existing: false }
@@ -243,15 +276,23 @@ export function TransitMap(props: Props) {
   }
 
   function hover(e: PointerEvent<HTMLDivElement>, p: Point) {
-    if (e.pointerType === 'touch') return
-    const { stop, change, vehicle } = targetInfo(e.target)
+    if (e.pointerType === 'touch' || stopPlacement) return
+    const info = targetInfo(e.target)
+    if (!draft && !info.vehicle) {
+      const hit = routes
+        .filter((r) => r.data.visible)
+        .flatMap((r) => vehiclesAt(r, clock.now()))
+        .find((c) => distance(p, toScreen(v, c)) <= 22)
+      if (hit) info.vehicle = hit.id
+    }
+    const { stop, change, vehicle } = info
     if (stop) {
       const s = getStop(stop)
       return setTip({ at: p, label: s.name })
     }
     if (change) return setTip({ at: p, label: 'Перетащите точку или нажмите для удаления' })
     if (vehicle) {
-      const data = vehicles.find((c) => c.id === vehicle)?.route.data
+      const data = resolveVehicle(vehicle)?.route.data
       if (data) return setTip({ at: p, label: `${TRANSPORT_META[data.type].label} № ${data.number}` })
     }
     if (geometry) {
@@ -305,18 +346,26 @@ export function TransitMap(props: Props) {
     setPanning(false)
     setDrag(undefined)
     if (e.type === 'pointercancel') return
+    if (stopPlacement) {
+      if (!g.moved) stopPlacement.onPlace?.(toMap(g.view, g.start))
+      return
+    }
     if (g.change && draft && (g.moved || !g.stop)) {
-      if (g.moved && preview && !preview.geometry.error) props.onEditLegs(preview.legs)
-      else if (g.moved)
-        props.message(
-          preview?.geometry.error || (tram ? 'Перетащите точку ближе к рельсам' : 'Перетащите точку ближе к дороге')
-        )
+      if (g.moved && drag?.via) {
+        setSolving(true)
+        void requestRoutePreview(draft, g.change, drag.via).then((result) => {
+          if (latestDraft.current === draft && result) {
+            if (!result.geometry.error) props.onEditLegs(result.legs)
+            else props.message(result.geometry.error)
+          }
+          setSolving(false)
+        })
+      } else if (g.moved) props.message(tram ? 'Перетащите точку ближе к рельсам' : 'Перетащите точку ближе к дороге')
       else if (g.change.existing) props.onEditLegs(modifyVia(draft, g.change))
       return
     }
     if (g.moved) return
-    const vehicle = vehicles.find((v) => v.id === g.vehicle)
-    if (vehicle) return props.onVehicle(vehicle)
+    if (g.vehicle) return props.onVehicle(g.vehicle)
     if (g.stop) return props.onStop(g.stop)
     if (draft) return props.onBlank()
     const p = toMap(v, g.start)
@@ -331,13 +380,14 @@ export function TransitMap(props: Props) {
   }
 
   const viaPoints = preview?.legs || draft?.legs
+  const selectedPlacement = stopPlacement?.snapped && toScreen(v, stopPlacement.snapped)
+  const clickedPlacement = stopPlacement?.clicked && toScreen(v, stopPlacement.clicked)
   const tooltip = drag
     ? { at: drag.cursor, label: preview?.geometry.error || drag.via?.roadName || (tram ? 'Нет путей' : 'Нет дороги') }
     : tip
-  const showVehicle = (c: Vehicle) => !draft && c.route.data.visible
   return (
     <div
-      className={`map ${panning || drag ? 'grabbing' : tip?.ghost ? 'on-line' : ''}`}
+      className={`map ${panning || drag ? 'grabbing' : placing ? 'placing-stop' : tip?.ghost ? 'on-line' : ''}`}
       role="region"
       aria-label="Карта Москвы, OpenStreetMap"
       onPointerDown={down}
@@ -352,126 +402,141 @@ export function TransitMap(props: Props) {
       }}
       onContextMenu={(e) => {
         e.preventDefault()
+        if (stopPlacement) return
         const via = targetInfo(e.target).change
         if (draft && via) props.onEditLegs(modifyVia(draft, via))
       }}
       onDoubleClick={(e) => {
-        if (draft || targetInfo(e.target).stop || targetInfo(e.target).vehicle) return
+        if (stopPlacement || draft || targetInfo(e.target).stop || targetInfo(e.target).vehicle) return
         props.onMove(anchoredZoom(v, { x: e.clientX, y: e.clientY }, 1.6))
       }}
     >
       <div className="map-buffer" style={{ transform, width: base.width, height: base.height }}>
-        <Basemap v={base} layers={layers} markers={markers} tram={!!tram} />
+        <canvas aria-hidden="true" ref={canvas} />
+        <MapLabels view={base} layers={layers} markers={markers} />
       </div>
-      <svg className="routes-layer" width={v.width} height={v.height} aria-hidden="true">
-        {!draft &&
-          routes.map((r) => {
-            if (!r.data.visible || (route && r !== route)) return null
-            const color = TRANSPORT_META[r.data.type].color
+      <div
+        className="vector-buffer"
+        inert={!!stopPlacement}
+        style={{ transform, width: base.width, height: base.height }}
+      >
+        <RouteLayer
+          view={base}
+          routes={routes}
+          route={route}
+          reverse={selectedVehicle?.reverse}
+          draft={draft}
+          geometry={display}
+        />
+        {location && (
+          <div
+            className="user-position"
+            style={{ left: toScreen(base, location).x, top: toScreen(base, location).y }}
+          />
+        )}
+        <StopMarkers
+          base={base}
+          markers={markers}
+          highlighted={highlighted}
+          selected={selected}
+          tram={tram}
+          color={meta?.color}
+          textColor={meta?.textColor}
+          onStop={pickStop}
+          hidden={hiddenMarkers}
+        />
+        {viaPoints?.map((leg, l) =>
+          leg.map((pt, i) => {
+            const p = toScreen(base, pt)
             return (
-              <g key={r.data.id}>
-                {r.backward && (
-                  <RouteLine
-                    v={v}
-                    g={selectedVehicle?.reverse && route === r ? r.forward.geometry : r.backward.geometry}
-                    color={color}
-                    faint
-                  />
-                )}
-                <RouteLine
-                  v={v}
-                  g={selectedVehicle?.reverse && route === r && r.backward ? r.backward.geometry : r.forward.geometry}
-                  color={color}
-                  active={r === route}
-                />
-              </g>
-            )
-          })}
-        {display && meta && <RouteLine v={v} g={display} color={meta.color} active />}
-        {tip?.ghost && <circle cx={tip.ghost.x} cy={tip.ghost.y} r={7} fill="white" stroke="#282a2f" strokeWidth={2} />}
-      </svg>
-      {location && (
-        <div className="user-position" style={{ left: toScreen(v, location).x, top: toScreen(v, location).y }} />
-      )}
-      {markers.map(({ stop, order }) => {
-        const { x, y } = toScreen(v, highlighted.get(stop.id) || stop)
-        if (x < -24 || x > v.width + 24 || y < -24 || y > v.height + 24) return null
-        const active = stop.id === selected
-        const incompatible = tram !== undefined && tram !== stop.hasTram
-        return (
-          <button
-            key={stop.id}
-            data-stop={stop.id}
-            data-mode={stop.hasTram ? 'tram' : 'bus'}
-            className={`map-stop ${stop.hasTram ? 'tram' : ''} ${order ? 'ordered' : ''} ${active ? 'selected' : ''}`}
-            aria-label={`Остановка ${stop.name}${stop.hasTram ? ', трамвай' : ''}`}
-            onClick={(e) => {
-              if (!e.detail) props.onStop(stop.id)
-            }}
-            style={{
-              left: x,
-              top: y,
-              backgroundColor: incompatible ? '#81838c' : order ? meta?.color : undefined,
-              color: order && !incompatible ? meta?.textColor : undefined,
-            }}
-          >
-            {order || <TransportGlyph type={stop.hasTram ? 'tram' : 'bus'} size={15} />}
-          </button>
-        )
-      })}
-      {viaPoints?.map((leg, l) =>
-        leg.map((pt, i) => {
-          const p = toScreen(v, pt)
-          return (
-            <button
-              key={`${l}:${i}`}
-              data-via={`${l}:${i}`}
-              aria-label={`Удалить точку: ${pt.roadName}`}
-              className="via"
-              onClick={(e) => {
-                if (!e.detail && draft) props.onEditLegs(modifyVia(draft, { leg: l, index: i, existing: true }))
-              }}
-              style={{ top: p.y, left: p.x, color: meta?.color }}
-            />
-          )
-        })
-      )}
-      {vehicles.filter(showVehicle).map((c) => {
-        const p = toScreen(v, c),
-          data = c.route.data,
-          m = TRANSPORT_META[data.type]
-        if (p.x < -120 || p.x > v.width + 120 || p.y < -40 || p.y > v.height + 40) return null
-        return (
-          <button
-            data-vehicle={c.id}
-            key={c.id}
-            className={`vehicle ${selectedVehicle === c ? 'selected' : ''}`}
-            onClick={(e) => {
-              if (!e.detail) props.onVehicle(c)
-            }}
-            aria-label={`${m.label} ${data.number}, борт ${c.number}`}
-            style={{
-              transform: `translate(${p.x}px, ${p.y}px)`,
-              color: m.textColor,
-              opacity: route && route !== c.route ? 0.45 : 1,
-            }}
-          >
-            <svg
-              className="vehicle-body"
-              viewBox="-25 -25 50 50"
-              style={{ transform: `rotate(${c.angle}rad)` }}
-              aria-hidden="true"
-            >
-              <path
-                d="M12-9L22 0L12 9A15 15 0 1 1 12-9Z"
-                fill={m.color}
-                stroke="white"
-                strokeLinejoin="round"
-                strokeWidth="2.4"
+              <button
+                key={`${l}:${i}`}
+                data-via={`${l}:${i}`}
+                aria-label={`Удалить точку: ${pt.roadName}`}
+                className="via"
+                onClick={(e) => {
+                  if (!e.detail && draft) props.onEditLegs(modifyVia(draft, { leg: l, index: i, existing: true }))
+                }}
+                style={{ top: p.y, left: p.x, color: meta?.color }}
               />
+            )
+          })
+        )}
+      </div>
+      {tip?.ghost && (
+        <svg className="routes-layer" width={v.width} height={v.height} aria-hidden="true">
+          <circle cx={tip.ghost.x} cy={tip.ghost.y} r={7} fill="white" stroke="#282a2f" strokeWidth={2} />
+        </svg>
+      )}
+      {stopPlacement && (selectedPlacement || clickedPlacement) && (
+        <div className={`stop-placement-layer ${stopPlacement.tram ? 'tram' : ''}`} aria-hidden="true">
+          {selectedPlacement && clickedPlacement && distance(selectedPlacement, clickedPlacement) > 5 && (
+            <svg className="routes-layer" width={v.width} height={v.height}>
+              <line
+                x1={clickedPlacement.x}
+                y1={clickedPlacement.y}
+                x2={selectedPlacement.x}
+                y2={selectedPlacement.y}
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeDasharray="3 4"
+              />
+              <circle cx={clickedPlacement.x} cy={clickedPlacement.y} r="2.5" fill="currentColor" />
             </svg>
-            <TransportGlyph type={data.type} size={18} />
-            {layers.numbers && <span style={{ background: m.color }}>{data.number}</span>}
+          )}
+          {selectedPlacement ? (
+            <span
+              className="new-stop-marker"
+              data-stop-preview
+              style={{ left: selectedPlacement.x, top: selectedPlacement.y }}
+            >
+              <TransportGlyph type={stopPlacement.tram ? 'tram' : 'bus'} size={23} />
+            </span>
+          ) : (
+            clickedPlacement && (
+              <span className="new-stop-marker invalid" style={{ left: clickedPlacement.x, top: clickedPlacement.y }}>
+                <Crosshair size={22} />
+              </span>
+            )
+          )}
+        </div>
+      )}
+      {!draft && (
+        <VehicleLayer
+          routes={routes}
+          clock={clock}
+          view={v}
+          numbers={layers.numbers}
+          selectedId={selectedVehicle?.id}
+          followingId={props.followingId}
+          onFollow={props.onFollow}
+        />
+      )}
+      {platformPins.length > 0 && (
+        <svg className="platform-leaders" width={v.width} height={v.height} aria-hidden="true">
+          {platformPins.map(({ p, anchor, point }) => (
+            <g key={p.node}>
+              <line x1={anchor.x} y1={anchor.y} x2={point.x} y2={point.y} stroke="#508cd6" strokeWidth="1.7" />
+              <circle cx={anchor.x} cy={anchor.y} r="3" stroke="white" strokeWidth="1.5" fill="#216ee8" />
+            </g>
+          ))}
+        </svg>
+      )}
+      {platformPins.map(({ p, point }) => {
+        return (
+          <button
+            key={p.node}
+            data-platform={p.node}
+            className={`platform-marker ${p.node === props.previewPlatform ? 'active' : ''}`}
+            style={{ left: point.x, top: point.y }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => props.onPlatform(p)}
+            aria-label={`Платформа ${p.label}: ${p.direction}, ${p.street}`}
+          >
+            <span>{p.label}</span>
+            <svg width="13" height="13" viewBox="0 0 20 20" style={{ transform: `rotate(${p.angle}rad)` }}>
+              <path d="m3 10 13 0m-5-5 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2.5" />
+            </svg>
           </button>
         )
       })}
@@ -484,6 +549,11 @@ export function TransitMap(props: Props) {
           }}
         >
           {tooltip.label}
+        </div>
+      )}
+      {solving && (
+        <div className="routing-progress" role="status">
+          Перестраиваем маршрут…
         </div>
       )}
     </div>

@@ -13,6 +13,8 @@ after(() => server.close())
 const db = await server.ssrLoadModule('/src/data/cityMapData.ts')
 const { computeGeometry, distance, previewVia, snapToRoad } = await server.ssrLoadModule('/src/utils/routingEngine.ts')
 const { makeRoute, stopArrivals, vehiclesAt } = await server.ssrLoadModule('/src/utils/simulation.ts')
+const { changeStops } = await server.ssrLoadModule('/src/utils/routingEngine.ts')
+const { platformsAt } = await server.ssrLoadModule('/src/utils/platforms.ts')
 
 function draft(type, stopIds) {
   return {
@@ -107,4 +109,44 @@ test('bus cruises at 24 km/h and waits 14 seconds at a stop; ETA matches motion'
   assert.equal(at(t + 14.01).standing, false)
   const eta = stopArrivals(bus.stopIds[1], [r], [at(t - 8)])[0].times[0]
   assert.ok(Math.abs(eta - 8) < 1e-6)
+})
+
+test('exact platforms are respected separately in both directions', () => {
+  const s = db.getStop(bus.stopIds[0])
+  assert.ok(s.nodes.length >= 2)
+  const data = { ...bus, platforms: [s.nodes[1], null, null], returnPlatforms: [s.nodes[0], null, null] }
+  const forward = computeGeometry(data)
+  assert.equal(forward.error, undefined)
+  assert.equal(forward.platforms[0], s.nodes[1])
+  assert.deepEqual(forward.points[0], db.nodes[s.nodes[1]])
+  const back = computeGeometry(data, true)
+  assert.equal(back.error, undefined)
+  assert.equal(back.platforms.at(-1), s.nodes[0])
+  assert.deepEqual(back.points.at(-1), db.nodes[s.nodes[0]])
+})
+
+test('same-name stops have distinct physical choices and saved preferences survive reordering', () => {
+  const choices = platformsAt('s336215380')
+  assert.ok(new Set(choices.map((p) => p.stopId)).size > 1)
+  assert.equal(new Set(choices.map((p) => p.node)).size, choices.length)
+  assert.ok(choices.every((p) => p.street && p.direction && Number.isFinite(p.x)))
+  const data = { ...bus, platforms: [db.getStop(bus.stopIds[0]).nodes[0], null, null] }
+  const changed = changeStops(data, [...data.stopIds].reverse())
+  assert.equal(changed.platforms.at(-1), data.platforms[0])
+  const invalid = computeGeometry({ ...bus, platforms: [-1, null, null] })
+  assert.ok(invalid.error)
+})
+
+test('return platform can be another same-named stop, without changing the forward choice', () => {
+  const last = bus.stopIds.at(-1)
+  const alternatives = platformsAt(last)
+  const other = alternatives.find((p) => p.stopId !== last)
+  assert.ok(other)
+  const data = { ...bus, returnPlatforms: [null, null, other.node] }
+  const back = computeGeometry(data, true)
+  assert.equal(back.error, undefined)
+  assert.equal(back.stopIds[0], other.stopId)
+  assert.equal(back.platforms[0], other.node)
+  assert.equal(computeGeometry(data).stopIds.at(-1), last)
+  assert.equal(platformsAt(other.stopId).find((p) => p.node === other.node).label, other.label)
 })
