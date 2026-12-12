@@ -35,6 +35,44 @@ import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
 import { isPlaceholderNumber } from '../utils/numberGenerator'
 import { platformSummary, hasAlternatives, platformsAt } from '../utils/platforms'
 
+export function StopPositionInput({ position, min, max, name, onMove }: {
+  position: number
+  min: number
+  max: number
+  name: string
+  onMove: (position: number) => void
+}) {
+  const [value, setValue] = useState(String(position))
+  const cancelled = useRef(false)
+  useEffect(() => setValue(String(position)), [position])
+  const locked = min >= max
+  return (
+    <input
+      className="edit-index edit-position"
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label={`Позиция остановки ${name}`}
+      title={locked ? 'Позицию этой остановки изменить нельзя' : `Позиция от ${min} до ${max}. Введите число и нажмите Enter`}
+      value={value}
+      disabled={locked}
+      style={{ width: `${Math.max(23, String(max).length * 9 + 12)}px` }}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => { if (/^\d*$/.test(event.target.value)) setValue(event.target.value) }}
+      onBlur={() => {
+        const target = Number(value)
+        setValue(String(position))
+        if (!cancelled.current && value && Number.isSafeInteger(target) && target >= min && target <= max && target !== position) onMove(target)
+        cancelled.current = false
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelled.current = true; event.currentTarget.blur() }
+      }}
+    />
+  )
+}
+
 interface BuilderProps {
   editing: boolean
   busy: boolean
@@ -124,6 +162,12 @@ export function RouteBuilderPanel({
   })
   const returnLegs = returnDraft(draft).legs
   const changeReturn = (ids: string[], choices: (number | null)[]) => onUpdate({ ...changeReturnStops(draft, ids), returnStopPlatforms: choices }, true)
+  const moveReturn = (index: number, destination: number) => {
+    const ids = [...returnIds], choices = [...returnChoices]
+    ids.splice(destination, 0, ...ids.splice(index, 1))
+    choices.splice(destination, 0, ...choices.splice(index, 1))
+    changeReturn(ids, choices)
+  }
   const resetReturnLeg = (i: number) => onUpdate({ returnLegs: returnLegs.map((leg, j) => i === j ? [] : leg) }, true)
   const resetLeg = (i: number) => onUpdate({ legs: legs.map((l, j) => (i === j ? [] : l)) }, true)
   useEffect(() => {
@@ -295,8 +339,8 @@ export function RouteBuilderPanel({
               {stopIds.map((id, i) => (
                 <Fragment key={id + i}>
                   <div className="edit-row">
+                    <StopPositionInput position={i + 1} min={1} max={n} name={getStop(id).name} onMove={(target) => move(i, target - i - 1)} />
                     <button className="edit-name" title="Показать на карте" onClick={() => onFocus(i)}>
-                      <span className="edit-index">{i + 1}</span>
                       <span>
                         {getStop(id).name}
                         {isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}
@@ -414,9 +458,10 @@ export function RouteBuilderPanel({
                 {returnIds.map((id, i, ids) => (
                   <Fragment key={id + i}>
                     <div className="edit-row">
-                      <button className="edit-name" title="Показать на карте" onClick={() => onReturnFocus(i)}><span className="edit-index">{i + 1}</span><span>{getStop(id)?.name ?? 'Неизвестная остановка'}{getStop(id) && isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}</span></button>
-                      <button className="icon-button mini" title="Выше" disabled={i <= 1 || i === ids.length - 1} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i - 1], next[i]] = [next[i], next[i - 1]]; [choices[i - 1], choices[i]] = [choices[i], choices[i - 1]]; changeReturn(next, choices) }}><ArrowUp size={15}/></button>
-                      <button className="icon-button mini" title="Ниже" disabled={i === 0 || i >= ids.length - 2} onClick={() => { const next = [...ids], choices = [...returnChoices]; [next[i + 1], next[i]] = [next[i], next[i + 1]]; [choices[i + 1], choices[i]] = [choices[i], choices[i + 1]]; changeReturn(next, choices) }}><ArrowDown size={15}/></button>
+                      <StopPositionInput position={i + 1} min={i === 0 || i === ids.length - 1 ? i + 1 : 2} max={i === 0 || i === ids.length - 1 ? i + 1 : ids.length - 1} name={getStop(id)?.name ?? 'Неизвестная остановка'} onMove={(target) => moveReturn(i, target - 1)} />
+                      <button className="edit-name" title="Показать на карте" onClick={() => onReturnFocus(i)}><span>{getStop(id)?.name ?? 'Неизвестная остановка'}{getStop(id) && isCustomStop(getStop(id)) && <small className="custom-stop-label">Своя</small>}</span></button>
+                      <button className="icon-button mini" title="Выше" disabled={i <= 1 || i === ids.length - 1} onClick={() => moveReturn(i, i - 1)}><ArrowUp size={15}/></button>
+                      <button className="icon-button mini" title="Ниже" disabled={i === 0 || i >= ids.length - 2} onClick={() => moveReturn(i, i + 1)}><ArrowDown size={15}/></button>
                       <button className="icon-button mini danger" title="Удалить остановку" disabled={i === 0 || i === ids.length - 1} onClick={() => changeReturn(ids.filter((_, j) => j !== i), returnChoices.filter((_, j) => j !== i))}><X size={16}/></button>
                     </div>
                     {hasAlternatives(id) && <button className="platform-edit" title="Изменить платформу для этой остановки" onClick={() => onReturnPlatforms(i)}>{returnChoices[i] == null ? 'Автовыбор платформы · изменить' : `${platformSummary(id, returnChoices[i])} · изменить`}<ChevronDown size={13}/></button>}
