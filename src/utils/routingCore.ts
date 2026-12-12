@@ -333,6 +333,18 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
   }
 
   function computeGeometry(draft: RouteDraft, reverse = false, customStops: readonly CustomStop[] = []): Geometry {
+    if (reverse && draft.returnStopIds) {
+      const platforms = draft.returnStopIds.map((id, index) => {
+        const i = draft.stopIds.indexOf(id)
+        return draft.returnStopPlatforms ? draft.returnStopPlatforms[index] ?? null : (i < 0 ? null : draft.returnPlatforms?.[i] ?? null)
+      })
+      const stopIds = draft.returnStopIds.map((id, i) => {
+        const original = stops.get(id) ?? customStops.find((s) => s.id === id)
+        const candidate = platforms[i] == null ? undefined : nodeStops.get(platforms[i]!)
+        return candidate && original && stopKey(candidate) === stopKey(original) ? candidate.id : id
+      })
+      return computeGeometry({ ...draft, direction: 'oneway', stopIds, legs: [], platforms, returnStopIds: undefined }, false, customStops)
+    }
     const getStop = (id: string) => stops.get(id) ?? customStops.find((s) => s.id === id)
     const tram = draft.type === 'tram'
     const ids = orderedStops(draft.stopIds, draft.direction)

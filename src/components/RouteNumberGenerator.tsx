@@ -48,7 +48,7 @@ export function RouteNumberGenerator({
         </button>
         <div>
           <h2>Генератор номера</h2>
-          <p className="subtle">Москва · система «Магистраль»</p>
+          <p className="subtle">Москва · «Магистраль» и пригород</p>
         </div>
       </div>
       <div className="scroll-body px-panel generator-body">
@@ -101,7 +101,7 @@ export function RouteNumberGenerator({
             </div>
           </div>
         )}
-        <fieldset className="generator-section">
+        {category !== 'suburban' ? <fieldset className="generator-section">
           <legend>
             <span>2</span>Сектор Москвы
           </legend>
@@ -133,7 +133,10 @@ export function RouteNumberGenerator({
             Секторы нумерации не совпадают с административными районами. Однозначные м1–м9 зарезервированы для диаметров
             и здесь не генерируются.
           </p>
-        </fieldset>
+        </fieldset> : <fieldset className="generator-section"><legend><span>2</span>Москва — область</legend>
+          <p className="generator-note">Пригородные маршруты связывают Москву с Московской областью. Для проекта «Москва — область» используются номера тысячной серии. Здесь случайно предлагается номер от 1000 до 1999; сектор «Магистрали» не применяется.</p>
+          <a className="generator-source" href="https://www.mos.ru/news/item/166889073/" target="_blank" rel="noreferrer">Примеры маршрутов на mos.ru <ArrowUpRight size={15}/></a>
+        </fieldset>}
         <fieldset className="generator-section result-section">
           <legend>
             <span>3</span>Результат
@@ -176,7 +179,7 @@ export function RouteNumberGenerator({
         <p className="registry-note">
           Проверяются цифровые части номеров всех видов транспорта в ваших маршрутах и в локальном справочнике OSM:{' '}
           {routeRegistry.numbers.length} номеров, снимок {routeRegistry.date}. Это не онлайн-реестр: более поздние
-          изменения в него не входят.
+          изменения в него не входят; справочник пригородных маршрутов неполон, реальную доступность номера нужно проверить отдельно.
         </p>
         <a className="generator-source" href={NUMBERING_SOURCE} target="_blank" rel="noreferrer">
           Правила и схема секторов

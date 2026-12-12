@@ -21,7 +21,7 @@ test('all nine sectors and four categories produce the requested formats', () =>
     SECTORS.map((s) => s.id),
     [1, 2, 3, 4, 5, 6, 7, 8, 9]
   )
-  for (const category of Object.keys(CATEGORIES))
+  for (const category of Object.keys(CATEGORIES).filter((c) => c !== 'suburban'))
     for (const sector of SECTORS) {
       const result = generateNumber(category, sector.id, [], undefined, () => 0.56)
       const prefix = CATEGORIES[category].prefix
@@ -65,4 +65,12 @@ test('class colors override transport, trunk and express keep individual colors'
   assert.equal(routeAppearance({ type: 'tram', category: 'social' }).color, '#f5b5d2')
   assert.equal(routeAppearance({ type: 'bus', category: 'magistral', routeColor: '#e8414d' }).color, '#e8414d')
   assert.equal(routeAppearance({ type: 'electrobus', category: 'express', routeColor: '#275eaf' }).color, '#275eaf')
+})
+
+ test('suburban numbers are independent of sector and checked for conflicts', () => {
+  assert.equal(generateNumber('suburban', 1, [], undefined, () => 0.442).candidate, '1442')
+  assert.equal(generateNumber('suburban', 9, [], undefined, () => 0.442).candidate, '1442')
+  const result = generateNumber('suburban', 1, [{id: 'other', number: '1442'}], undefined, () => 0.442)
+  assert.equal(result.status, 'conflict')
+  assert.equal(result.number, '00')
 })

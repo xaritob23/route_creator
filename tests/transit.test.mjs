@@ -150,3 +150,24 @@ test('return platform can be another same-named stop, without changing the forwa
   assert.equal(computeGeometry(data).stopIds.at(-1), last)
   assert.equal(platformsAt(other.stopId).find((p) => p.node === other.node).label, other.label)
 })
+
+test('independent return stops are used in geometry, timetable and arrivals', () => {
+  const [a, b, c] = bus.stopIds
+  const data = { ...bus, returnStopIds: [c, a] }
+  const route = makeRoute(data, 0)
+  assert.ok(route)
+  assert.deepEqual(route.forward.geometry.stopIds, [a, b, c])
+  assert.deepEqual(route.backward.geometry.stopIds, [c, a])
+  assert.equal(route.backward.arrivals.length, 2)
+  assert.equal(makeRoute({ ...data, returnStopIds: [a, c] }, 0), undefined)
+})
+
+test('explicit return platform is applied independently of the outbound platform', () => {
+  const reverse = [bus.stopIds[2], bus.stopIds[0]]
+  const choices = platformsAt(reverse[0]).filter((p) => p.stopId === reverse[0])
+  assert.ok(choices.length)
+  const data = { ...bus, returnStopIds: reverse, returnStopPlatforms: [choices[0].node, null] }
+  const g = computeGeometry(data, true)
+  assert.equal(g.error, undefined)
+  assert.equal(g.platforms[0], choices[0].node)
+})

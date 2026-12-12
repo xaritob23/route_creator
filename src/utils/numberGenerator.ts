@@ -34,9 +34,11 @@ export function generateNumber(
   if (!Number.isInteger(sector) || sector < 1 || sector > 9) throw new Error('Неизвестный сектор')
   const prefix = CATEGORIES[category].prefix
   const short = category === 'magistral' || category === 'express'
-  const range = short ? 10 : 100
+  const range = category === 'suburban' ? 1000 : short ? 10 : 100
   const suffix = Math.min(range - 1, Math.max(0, Math.floor(random() * range)))
-  const numeric = String(sector * range + suffix)
+  // Project Moscow–Region uses numbers in the 1000 series; this is a
+  // proposed number, not an official allocation or a sector rule.
+  const numeric = String(category === 'suburban' ? 1000 + Math.min(999, Math.max(0, suffix)) : sector * range + suffix)
   const candidate = prefix + numeric
   const custom = routes
     .filter((r) => r.id !== editingId && numericNumber(r.number) === numeric)

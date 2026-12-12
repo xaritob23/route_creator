@@ -31,6 +31,10 @@ export function schedule(geometry: Geometry, type: TransportType): Trip {
 
 export function makeRoute(data: RouteData, launchedAt: number): TransitRoute | undefined {
   if (!data.stopIds.every((id) => stopMap.has(id)) || data.stopIds.length < 2 || !TRANSPORT_META[data.type]) return
+  if (data.direction === 'bidirectional' && data.returnStopIds &&
+      (data.returnStopIds.length < 2 || !data.returnStopIds.every((id) => stopMap.has(id)) ||
+       data.returnStopIds[0] !== data.stopIds[data.stopIds.length - 1] ||
+       data.returnStopIds[data.returnStopIds.length - 1] !== data.stopIds[0])) return
   const first = getStop(data.stopIds[0]),
     last = getStop(data.stopIds[data.stopIds.length - 1])
   const name =

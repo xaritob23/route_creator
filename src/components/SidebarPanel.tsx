@@ -73,7 +73,7 @@ export function Catalog({
           (!key ||
             normalize(r.data.number).includes(key) ||
             normalize(r.name).includes(key) ||
-            r.data.stopIds.some((id) => normalize(getStop(id).name).includes(key)))
+            [...r.data.stopIds, ...(r.data.returnStopIds ?? [])].some((id) => normalize(getStop(id).name).includes(key)))
         )
       }),
     [query, routes, filter]
@@ -95,7 +95,7 @@ export function Catalog({
           <button className="icon-button" aria-label="Закрыть районы" onClick={exit}>
             <ArrowLeft />
           </button>
-          <h2>Районы Москвы</h2>
+          <h2>Районы · {info.city ?? 'Москва'}</h2>
         </div>
         <div className="px-panel mb-3">
           <SearchField
@@ -111,7 +111,7 @@ export function Catalog({
           {!query && (
             <button className="list-row district-row" onClick={() => show()}>
               <LocateFixed size={19} />
-              Центр Москвы
+              Центр карты
             </button>
           )}
           {matching.map(([x, y, name]) => (
@@ -137,14 +137,14 @@ export function Catalog({
           </h1>
           <button
             className="city-picker"
-            title="Перейти к району Москвы"
+            title="Перейти к району"
             onClick={() => {
               setQuery('')
               setDistrict(true)
             }}
           >
             <MapPin size={17} strokeWidth={2.1} />
-            <span>Москва</span>
+            <span>{info.city ?? 'Москва'}</span>
             <ChevronDown size={14} strokeWidth={2.2} />
           </button>
         </div>
@@ -360,7 +360,8 @@ export function RoutePanel({
 }: RouteProps) {
   const { data } = r,
     meta = routeAppearance(data)
-  const trip = vehicle?.trip || r.forward
+  const [showReturn, setShowReturn] = useState(false)
+  const trip = vehicle?.trip || (showReturn && r.backward ? r.backward : r.forward)
   const stops = trip.geometry.stopIds
   const fleet = vehicles.filter((v) => v.route === r)
   return (
@@ -384,7 +385,7 @@ export function RoutePanel({
             </div>
             {data.category && (
               <div className="subtle mt-1">
-                {CATEGORIES[data.category].label} · сектор {data.sector}
+                {CATEGORIES[data.category].label}{data.category !== 'suburban' && ` · сектор ${data.sector}`}
               </div>
             )}
           </div>
@@ -425,7 +426,8 @@ export function RoutePanel({
           </div>
         )}
         <h3 className="mt-5 mb-2 flex items-center gap-2">
-          Остановки<span className="small-count">{data.stopIds.length}</span>
+          Остановки<span className="small-count">{stops.length}</span>
+          {r.backward && !vehicle && <button className="link-button" onClick={() => setShowReturn((v) => !v)}>{showReturn ? 'Обратно' : 'Туда'} · переключить</button>}
         </h3>
         <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>
           {stops.map((id, i) => {

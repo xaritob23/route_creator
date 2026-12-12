@@ -1,5 +1,6 @@
 import { gunzipSync, strToU8 } from 'fflate'
 import binary from './moscow.bin?url&inline'
+import { activeCityKey, getCity } from './cityStorage'
 import type { CustomStop, Point, TransitStop, View } from '../types/transit'
 
 export interface Edge {
@@ -16,6 +17,9 @@ export interface Edge {
 
 type Info = {
   date: string
+  city?: string
+  origin?: [number, number]
+  radius?: number
   metro: [number, number, string, string][]
   districts: [number, number, string][]
   stops: [number, number, string, string, number[]][]
@@ -39,7 +43,20 @@ export type MapPaintData = { raw: Uint8Array; chunks: Omit<Chunk, 'path'>[]; edg
 
 // The same OSM geometry is used to paint the streets, route and animate.
 // See tools/prepare-map.py for the format and original ODbL data source.
-const raw = gunzipSync(strToU8(atob(binary.slice(binary.indexOf(',') + 1)), true))
+let selectedBinary = (globalThis as typeof globalThis & { __cityMap?: Uint8Array }).__cityMap
+if (!selectedBinary && typeof localStorage !== 'undefined') {
+  const active = localStorage.getItem(activeCityKey)
+  if (active) {
+    try {
+      const city = await getCity(active)
+      if (city) selectedBinary = city.binary
+      else localStorage.removeItem(activeCityKey)
+    } catch {
+      localStorage.removeItem(activeCityKey)
+    }
+  }
+}
+const raw = gunzipSync(selectedBinary ?? strToU8(atob(binary.slice(binary.indexOf(',') + 1)), true))
 const data = new DataView(raw.buffer)
 let cursor = 0
 function uint() {
@@ -181,7 +198,10 @@ export function getPaintData(): MapPaintData {
   return { raw, chunks: chunks.map(({ path: _path, ...chunk }) => chunk), edges }
 }
 
-export const project = (lon: number, lat: number) => ({ x: (lon - 37.62) * 62790, y: (55.75 - lat) * 111340 })
+const origin = info.origin ?? [37.62, 55.75]
+const longitudeScale = info.origin ? 111340 * Math.cos(origin[1] * Math.PI / 180) : 62790
+export const project = (lon: number, lat: number) => ({ x: (lon - origin[0]) * longitudeScale, y: (origin[1] - lat) * 111340 })
+export const unproject = (p: Point) => ({ lon: p.x / longitudeScale + origin[0], lat: origin[1] - p.y / 111340 })
 export const toScreen = (v: View, p: Point): Point => ({
   x: (p.x - v.x) * v.zoom + v.width / 2,
   y: (p.y - v.y) * v.zoom + v.height / 2,

@@ -2,6 +2,7 @@ import { TRANSPORT_META, type RouteCategory, type RouteDraft } from '../types/tr
 
 export const CATEGORIES: Record<RouteCategory, { label: string; prefix: string; description: string; color?: string }> =
   {
+    suburban: { label: 'Пригородный', prefix: '', color: '#ffdc33', description: 'Москва — область, четырёхзначный номер' },
     social: { label: 'Социальный', prefix: 'с', color: '#f5b5d2', description: 'Три цифры, по отдельному расписанию' },
     local: { label: 'Районный', prefix: '', color: '#afd3e8', description: 'Три цифры, без буквенного префикса' },
     magistral: { label: 'Магистральный', prefix: 'м', description: 'Две цифры, индивидуальный цвет' },
