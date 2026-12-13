@@ -14,10 +14,10 @@ export interface Layers {
 }
 
 export const TRANSPORT_META = {
-  bus: { label: 'Автобус', color: '#21ae50', textColor: 'white', kph: 24, dwell: 14 },
+  bus: { label: 'Автобус', color: '#23bd42', textColor: 'white', kph: 24, dwell: 14 },
   trolleybus: { label: 'Троллейбус', color: '#1688ea', textColor: 'white', kph: 23, dwell: 15 },
-  tram: { label: 'Трамвай', color: '#ee4545', textColor: 'white', kph: 26, dwell: 17 },
-  marshrutka: { label: 'Маршрутка', color: '#9653d4', textColor: 'white', kph: 29, dwell: 9 },
+  tram: { label: 'Трамвай', color: '#ff4138', textColor: 'white', kph: 26, dwell: 17 },
+  marshrutka: { label: 'Маршрутка', color: '#c844c5', textColor: 'white', kph: 29, dwell: 9 },
   electrobus: { label: 'Электробус', color: '#ffcc06', textColor: '#221e12', kph: 25, dwell: 14 },
 }
 export const TRANSPORT_ORDER = Object.keys(TRANSPORT_META) as TransportType[]

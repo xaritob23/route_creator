@@ -24,7 +24,7 @@ import { MemoRouteBuilderPanel as RouteBuilderPanel } from './components/RouteBu
 import { TransitMap } from './components/TransitMap'
 import { Help, MapControls } from './components/MapControls'
 import { newServiceSchedule } from './utils/scheduledService'
-import { itineraryDraft, itineraryGeometry } from './utils/routeItineraries'
+import { itineraryDraft, itineraryGeometry, materializeItineraries } from './utils/routeItineraries'
 import { SimulationClock } from './utils/simulationClock'
 import { MemoPlatformPicker as PlatformPicker, type PlatformRequest } from './components/PlatformPicker'
 import { platformsAt, platformPosition, type Platform } from './utils/platforms'
@@ -290,19 +290,13 @@ export function App() {
     setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
-    setEditor({
-      draft: {
-        number: defaultNumber(routes),
-        customName: '',
-        type: from && getStop(from).hasTram ? 'tram' : 'bus',
-        direction: 'bidirectional',
-        serviceSchedule: newServiceSchedule(true),
-        vehicleCount: 2,
-        stopIds: from ? [from] : [],
-        legs: [],
-      },
-      undo: [],
-    })
+    const initial: RouteDraft = {
+      number: defaultNumber(routes), customName: '',
+      type: from && getStop(from).hasTram ? 'tram' : 'bus', direction: 'bidirectional',
+      serviceSchedule: newServiceSchedule(true), vehicleCount: 2,
+      stopIds: from ? [from] : [], legs: [],
+    }
+    setEditor({ draft: { ...initial, itineraries: materializeItineraries(initial) }, undo: [] })
   }
 
   function edit(r: TransitRoute) {
@@ -311,7 +305,7 @@ export function App() {
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
     setCollapsed(false)
-    setEditor({ id, draft, undo: [] })
+    setEditor({ id, draft: { ...draft, itineraries: materializeItineraries(draft), serviceSchedule: draft.serviceSchedule ?? { clock: 'real', trips: [] } }, undo: [] })
     if (!lowPower) camera.fit(r.forward.geometry.points, true)
   }
 
@@ -880,7 +874,7 @@ export function App() {
             collapsed ? (
               <>
                 <PanelLeftOpen size={17} />
-                {draft ? `Остановки: ${draft.stopIds.length}` : 'Транспорт'}
+                {draft ? `Остановки: ${selectedItinerary?.stopIds.length ?? draft.stopIds.length}` : 'Транспорт'}
                 <ChevronUp size={16} />
               </>
             ) : (
@@ -910,7 +904,7 @@ export function App() {
         onLocate={locate}
         locating={locating}
         onReset={reset}
-        hasRoute={draft ? draft.stopIds.length > 0 : !!route}
+        hasRoute={draft ? (selectedItinerary?.stopIds.length ?? draft.stopIds.length) > 0 : !!route}
         onHelp={actions.openHelp}
         creatingStop={!!stopForm}
         onCreateStop={actions.createStop}
