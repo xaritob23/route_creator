@@ -173,6 +173,25 @@ export function TransitMap(props: Props) {
   const [panning, setPanning] = useState(false)
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture | null>(null)
+  // Pointer devices can emit many more events than the display refresh rate.
+  // Coalesce camera updates instead of re-rendering the whole map for each one.
+  const pendingCamera = useRef<Camera | undefined>(undefined)
+  const cameraFrame = useRef<number | undefined>(undefined)
+  const onMoveRef = useRef(props.onMove)
+  onMoveRef.current = props.onMove
+  const queueCamera = (camera: Camera) => {
+    pendingCamera.current = camera
+    if (cameraFrame.current !== undefined) return
+    cameraFrame.current = requestAnimationFrame(() => {
+      cameraFrame.current = undefined
+      const next = pendingCamera.current
+      pendingCamera.current = undefined
+      if (next) onMoveRef.current(next)
+    })
+  }
+  useEffect(() => () => {
+    if (cameraFrame.current !== undefined) cancelAnimationFrame(cameraFrame.current)
+  }, [])
   const meta = draft ? routeAppearance(draft) : route ? routeAppearance(route.data) : undefined
   useEffect(() => {
     if (!draft || !drag?.via) {
@@ -316,7 +335,7 @@ export function TransitMap(props: Props) {
       const [a, b] = pointers.current.values()
       const mid = interpolate(a, b, 0.5)
       const next = anchoredZoom(g.view, g.start, distance(a, b) / g.span)
-      props.onMove({
+      queueCamera({
         zoom: next.zoom,
         x: next.x + (g.start.x - mid.x) / next.zoom,
         y: next.y + (g.start.y - mid.y) / next.zoom,
@@ -331,7 +350,7 @@ export function TransitMap(props: Props) {
       return
     }
     setPanning(true)
-    props.onMove({
+    queueCamera({
       x: g.view.x + (g.start.x - p.x) / g.view.zoom,
       y: g.view.y + (g.start.y - p.y) / g.view.zoom,
       zoom: g.view.zoom,

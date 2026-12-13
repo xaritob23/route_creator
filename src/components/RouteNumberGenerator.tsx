@@ -20,7 +20,7 @@ export function RouteNumberGenerator({
   onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void
   onBack: () => void
 }) {
-  const [category, setCategory] = useState<RouteCategory>(draft.category || 'local')
+  const [category, setCategory] = useState<RouteCategory>(draft.category === 'aeroexpress' ? 'local' : draft.category || 'local')
   const [sector, setSector] = useState(draft.sector || 1)
   const [color, setColor] = useState(draft.routeColor || ROUTE_COLORS[0])
   const [result, setResult] = useState<GeneratedNumber>()
@@ -42,7 +42,7 @@ export function RouteNumberGenerator({
     const oldDefaults = defaultHours(draft.category), hours = defaultHours(category)
     const serviceSchedule = draft.serviceSchedule ? { ...draft.serviceSchedule, trips: draft.serviceSchedule.trips.map(t => t.start === oldDefaults.start && t.end === oldDefaults.end ? { ...t, ...hours } : t) } : newServiceSchedule(draft.direction === 'bidirectional', category, draft.forwardDescription, draft.returnDescription)
     const itineraries = draft.itineraries?.map(t => t.start === oldDefaults.start && t.end === oldDefaults.end ? { ...t, ...hours } : t)
-    onUpdate({ category, sector, routeColor: color, number: next.number, serviceSchedule, itineraries, ...(category === 'aeroexpress' ? { type: 'bus' as const, operator: 'Аэроэкспресс' } : {}) }, true)
+    onUpdate({ category, sector, routeColor: color, number: next.number, serviceSchedule, itineraries }, true)
   }
   return (
     <>
@@ -60,7 +60,7 @@ export function RouteNumberGenerator({
           <legend>
             <span>1</span>Тип маршрута
           </legend>
-          {(Object.entries(CATEGORIES) as [RouteCategory, typeof settings][]).map(([id, item]) => (
+          {(Object.entries(CATEGORIES) as [RouteCategory, typeof settings][]).filter(([id]) => id !== 'aeroexpress').map(([id, item]) => (
             <label className="category-option" key={id}>
               <input
                 type="radio"
@@ -137,7 +137,7 @@ export function RouteNumberGenerator({
             Секторы нумерации не совпадают с административными районами. Однозначные м1–м9 зарезервированы для диаметров
             и здесь не генерируются.
           </p>
-        </fieldset> : category === 'aeroexpress' ? <fieldset className="generator-section"><legend><span>2</span>Экспресс-автобусы</legend><p className="generator-note">Предлагаются реальные номера 1185 (Домодедовская — аэропорт Домодедово), 1195 (Ховрино — Шереметьево B/C) и 1195D (Ховрино — Шереметьево D). Остановки и путь нужно задать самостоятельно; актуальность проверяйте у перевозчика.</p><a className="generator-source" href="https://www.svo.aero/ru/htgt/to-moscow/express-bus-to-moscow" target="_blank" rel="noreferrer">Экспресс-автобусы в Шереметьево <ArrowUpRight size={15}/></a></fieldset> : category === 'night' ? <fieldset className="generator-section"><legend><span>2</span>Ночной маршрут</legend>
+        </fieldset> : category === 'night' ? <fieldset className="generator-section"><legend><span>2</span>Ночной маршрут</legend>
           <p className="generator-note">Генератор предлагает номер от н1 до н99. Это условный диапазон приложения, а не официальное присвоение; секторы «Магистрали» не применяются. Категория не задаёт часы работы автоматически: их можно настроить в расписании маршрута.</p>
           <a className="generator-source" href="https://transport.mos.ru/transport/marshruty/nightroute" target="_blank" rel="noreferrer">Ночные маршруты Москвы <ArrowUpRight size={15}/></a>
         </fieldset> : <fieldset className="generator-section"><legend><span>2</span>Москва — область</legend>

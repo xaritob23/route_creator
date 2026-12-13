@@ -12,7 +12,7 @@ export function newServiceTrip(direction: ServiceTrip['direction'], category?: R
   return { id: globalThis.crypto?.randomUUID?.() ?? `trip-${Date.now()}-${Math.random().toString(36).slice(2)}`, direction, description, ...defaultHours(category) }
 }
 export function newServiceSchedule(bidirectional: boolean, category?: RouteCategory, forward = '', backward = ''): ServiceSchedule {
-  return { clock: 'simulated', trips: [newServiceTrip('forward', category, forward), ...(bidirectional ? [newServiceTrip('backward', category, backward)] : [])] }
+  return { clock: 'real', trips: [newServiceTrip('forward', category, forward), ...(bidirectional ? [newServiceTrip('backward', category, backward)] : [])] }
 }
 export function validSchedule(schedule: ServiceSchedule, bidirectional: boolean): boolean {
   return !!schedule && (schedule.clock === 'real' || schedule.clock === 'simulated') && (!schedule.simulatedStart || clockMinutes(schedule.simulatedStart) !== undefined) && Array.isArray(schedule.trips) && schedule.trips.length > 0 &&

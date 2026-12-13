@@ -87,3 +87,16 @@ test('adding a pair creates two independently editable directions', async () => 
   assert.notEqual(forward.stopIds, backward.stopIds)
   await act(async () => root.unmount())
 })
+
+test('trip editor defaults to device time and permits choosing simulation', async () => {
+  const { IndependentTripEditor } = await server.ssrLoadModule('/src/components/IndependentTripEditor.tsx')
+  const item = { id:'one', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:['s1253685275','s1253685207'], legs:[] }
+  const draft = { type:'bus', number:'1', customName:'', stopIds:item.stopIds, direction:'oneway', vehicleCount:1, legs:[], itineraries:[item] }
+  let changed, root
+  await act(async () => { root = create(React.createElement(IndependentTripEditor, { draft, center:{x:0,y:0}, customStops:[], onUpdate: d => {changed=d} })) })
+  const select = root.root.findAllByType('select').find(x => x.props['aria-label'] === 'Источник времени рейсов')
+  assert.equal(select.props.value, 'real')
+  await act(async () => select.props.onChange({target:{value:'simulated'}}))
+  assert.equal(changed.serviceSchedule.clock, 'simulated')
+  await act(async () => root.unmount())
+})

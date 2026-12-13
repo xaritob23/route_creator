@@ -31,3 +31,9 @@ test('work hours are validated; legacy departure settings are ignored', () => {
   assert.equal(validSchedule(make({start:'25:00'}), true), false)
   assert.equal(validSchedule(make({mode:'exact', departures:['25:00']}), true), true)
 })
+
+test('new schedules use local device time by default', () => {
+  assert.equal(newServiceSchedule(true).clock, 'real')
+  assert.equal(newServiceSchedule(false, 'night').clock, 'real')
+  assert.deepEqual(defaultHours('night'), { start: '23:30', end: '06:00' })
+})

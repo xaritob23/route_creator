@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -31,7 +31,7 @@ import { changeStops, changeReturnStops, returnDraft } from '../utils/routingEng
 import { formatDistance, minutes, schedule } from '../utils/simulation'
 import { StopSearch } from './Search'
 import { IndependentTripEditor } from './IndependentTripEditor'
-import { validItineraries } from '../utils/routeItineraries'
+import { itineraryGeometry, validItineraries } from '../utils/routeItineraries'
 import { ScheduleEditor, TripEditor } from './ScheduleEditor'
 import { newServiceTrip, validSchedule } from '../utils/scheduledService'
 import { TransportGlyph } from './TransportIcons'
@@ -165,17 +165,16 @@ export function RouteBuilderPanel({
     tram = type === 'tram'
   const incompatible = stopIds.some((id) => getStop(id).hasTram !== tram)
   const returnIncompatible = (draft.returnStopIds ?? stopIds).some((id) => getStop(id).hasTram !== tram)
-  const valid =
-    !busy &&
-    !geometry.error &&
-    n >= 2 &&
-    geometry.length > 0 &&
-    !isPlaceholderNumber(number) &&
-    (draft.itineraries ? validItineraries(draft, draft.itineraries) : !draft.serviceSchedule || validSchedule(draft.serviceSchedule, direction === 'bidirectional')) &&
-    (direction !== 'loop' || n >= 3) &&
-    (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
-      (!draft.returnStopIds || ((draft.returnStopIds[0] === stopIds[n - 1]) && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0]))))
-  const shownGeometry = previewReturn && returnGeometry ? returnGeometry : geometry
+  const itinerariesValid = useMemo(() => draft.itineraries ? validItineraries(draft, draft.itineraries) : false, [draft, customStops])
+  const valid = !busy && !isPlaceholderNumber(number) && (draft.itineraries
+    ? itinerariesValid
+    : !geometry.error && n >= 2 && geometry.length > 0 && (!draft.serviceSchedule || validSchedule(draft.serviceSchedule, direction === 'bidirectional')) &&
+      (direction !== 'loop' || n >= 3) &&
+      (direction !== 'bidirectional' || (!!returnGeometry && !returnGeometry.error && returnGeometry.length > 0 &&
+        (!draft.returnStopIds || (draft.returnStopIds[0] === stopIds[n - 1] && draft.returnStopIds[draft.returnStopIds.length - 1] === stopIds[0])))))
+  const selectedDefinition = draft.itineraries?.find(t => t.id === selectedItineraryId) ?? draft.itineraries?.[0]
+  const selectedGeometry = useMemo(() => selectedDefinition ? itineraryGeometry(draft, selectedDefinition) : undefined, [draft, selectedDefinition, customStops])
+  const shownGeometry = selectedGeometry ?? (previewReturn && returnGeometry ? returnGeometry : geometry)
   const trip = schedule(shownGeometry, type)
   const move = (index: number, amount: number) => {
     const ids = [...stopIds]
@@ -271,7 +270,7 @@ export function RouteBuilderPanel({
               onChange={(e) => onUpdate({ customName: e.target.value })}
             />
           </label>
-          <label>
+          {!draft.itineraries && <label>
             Направление
             <span className="select-field">
               <select
@@ -285,7 +284,7 @@ export function RouteBuilderPanel({
               </select>
               <ChevronDown size={16} />
             </span>
-          </label>
+          </label>}
           <label>
             Машин на линии (1–{MAX_VEHICLES})
             <VehicleCountInput count={vehicleCount} onChange={(count) => onUpdate({ vehicleCount: count })} />
@@ -307,7 +306,7 @@ export function RouteBuilderPanel({
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
-        {n >= 2 && <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} />}
+        <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} onCreateStop={onCreateStop} />
         {!draft.itineraries && <>
         <ScheduleEditor draft={draft} onUpdate={onUpdate} />
         {direction === 'bidirectional' && n >= 2 && (

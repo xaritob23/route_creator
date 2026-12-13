@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { getStop } from '../data/cityMapData'
 import type { Point, RouteDraft, RouteItinerary, CustomStop } from '../types/transit'
 import { changeStops } from '../utils/routingEngine'
@@ -7,9 +7,10 @@ import { defaultHours } from '../utils/scheduledService'
 import { StopSearch } from './Search'
 import { hasAlternatives, platformSummary } from '../utils/platforms'
 
-export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void }) {
+export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms, onCreateStop }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void; onCreateStop?: () => void }) {
   const [query, setQuery] = useState('')
   const itineraries = draft.itineraries
+  const valid = useMemo(() => itineraries ? validItineraries(draft, itineraries) : false, [draft, itineraries, customStops])
   if (!itineraries) return <button type="button" className="secondary-button" onClick={() => onUpdate({ itineraries: materializeItineraries(draft) }, true)}>Настроить пары рейсов</button>
   const index = Math.max(0, itineraries.findIndex(t => t.id === selectedId)), trip = itineraries[index]
   if (!trip) return null
@@ -24,13 +25,14 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
   }
   return <section className="independent-editor">
     <div className="compact-row"><strong>Пары рейсов и остановки</strong><button type="button" className="link-button" onClick={add}>+ Пара туда / обратно</button></div>
-    <label className="compact-row">Часы <select aria-label="Источник времени рейсов" value={draft.serviceSchedule?.clock ?? 'simulated'} onChange={e => onUpdate({ serviceSchedule: { clock: e.target.value as 'real' | 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: draft.serviceSchedule?.simulatedStart } })}><option value="simulated">Симуляция</option><option value="real">Время устройства</option></select></label>
-    {draft.serviceSchedule?.clock !== 'real' && <label className="compact-row">Начало симуляции <input type="time" value={draft.serviceSchedule?.simulatedStart ?? ''} onChange={e => onUpdate({ serviceSchedule: { clock: 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: e.target.value || undefined } })} /></label>}
+    <label className="compact-row">Часы <select aria-label="Источник времени рейсов" value={draft.serviceSchedule?.clock ?? 'real'} onChange={e => onUpdate({ serviceSchedule: { clock: e.target.value as 'real' | 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: draft.serviceSchedule?.simulatedStart } })}><option value="simulated">Симуляция</option><option value="real">Время устройства</option></select></label>
+    {draft.serviceSchedule?.clock === 'simulated' && <label className="compact-row">Начало симуляции <input type="time" value={draft.serviceSchedule?.simulatedStart ?? ''} onChange={e => onUpdate({ serviceSchedule: { clock: 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: e.target.value || undefined } })} /></label>}
     <label className="trip-description-field">Выберите рейс<select value={index} onChange={e => {onSelect?.(itineraries[Number(e.target.value)].id); setQuery('')}}>{itineraries.map((t, i) => <option value={i} key={t.id}>{t.pairId ? `Пара ${[...new Set(itineraries.map(x => x.pairId).filter(Boolean))].indexOf(t.pairId) + 1} · ${t.pairDirection === 'backward' ? 'Обратно' : 'Туда'}` : `Сохранённый рейс ${i + 1}`} · {t.description || 'Без названия'}</option>)}</select></label>
     <label className="trip-description-field">Описание<input value={trip.description} maxLength={120} onChange={e => patch({ description: e.target.value })} placeholder="Например, от Областной больницы" /></label>
     <div className="compact-row"><label>С <input aria-label="Начало работы рейса" type="time" value={trip.start} onChange={e => patch({ start: e.target.value })} /></label><label>До <input aria-label="Конец работы рейса" type="time" value={trip.end} onChange={e => patch({ end: e.target.value })} /></label></div>
     <label className="compact-row"><input type="checkbox" checked={trip.direction === 'loop'} onChange={e => patch({ direction: e.target.checked ? 'loop' : 'oneway' })} /> Кольцевой рейс</label>
     <p className="compact-hint">Выбирайте остановки на карте или поиском. Перетащите линию, чтобы изменить путь выбранного рейса.</p>
+    <button type="button" className="new-route-stop" onClick={onCreateStop}>+ Своя остановка</button>
     <StopSearch query={query} setQuery={setQuery} center={center} tram={draft.type === 'tram'} customStops={customStops} onChoose={id => { if (trip.stopIds[trip.stopIds.length - 1] !== id) setStops([...trip.stopIds, id]) }}>
       <div className="edit-list">{trip.stopIds.map((id, i) => <Fragment key={`${id}-${i}`}><div className="edit-row">
         <span className="edit-index">{i + 1}</span><button type="button" className="edit-name" onClick={() => onFocus?.(i)}>{getStop(id)?.name ?? id}</button>
@@ -38,10 +40,11 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
         <button type="button" className="icon-button mini" disabled={i === trip.stopIds.length - 1} aria-label="Ниже" onClick={() => {const ids = [...trip.stopIds]; [ids[i+1], ids[i]] = [ids[i], ids[i+1]]; setStops(ids)}}>↓</button>
         <button type="button" className="icon-button mini danger" aria-label="Удалить остановку" onClick={() => setStops(trip.stopIds.filter((_, j) => j !== i))}>×</button>
       </div>
+        {!!trip.legs[i]?.length && <button type="button" className="link-button" onClick={() => patch({ legs: trip.legs.map((leg, j) => i === j ? [] : leg) })}>Сбросить путь после этой остановки</button>}
         {hasAlternatives(id) && <button type="button" className="platform-edit" onClick={() => onPlatforms?.(i)}>{trip.platforms?.[i] == null ? 'Автовыбор платформы' : platformSummary(id, trip.platforms[i])} · изменить</button>}
       </Fragment>)}</div>
     </StopSearch>
     <button type="button" className="link-button" disabled={itineraries.length <= (trip.pairId ? 2 : 1)} onClick={() => { const remaining = itineraries.filter(t => trip.pairId ? t.pairId !== trip.pairId : t.id !== trip.id); setAll(remaining); onSelect?.(remaining[0].id) }}>{trip.pairId ? 'Удалить эту пару' : 'Удалить этот рейс'}</button>
-    {!validItineraries(draft, itineraries) && <p className="message" role="alert">Добавьте не менее двух связанных остановок каждому рейсу (для кольцевого — три) и проверьте время.</p>}
+    {!valid && <p className="message" role="alert">Добавьте не менее двух связанных остановок каждому рейсу (для кольцевого — три) и проверьте время.</p>}
   </section>
 }
