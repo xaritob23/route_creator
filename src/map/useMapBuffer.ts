@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import RendererWorker from './renderer.worker?worker&inline'
 import { getPaintData } from '../data/cityMapData'
 import { createMapPainter } from './paintMap'
+import { createRenderWatchdog } from './renderWatchdog'
 import type { View } from '../types/transit'
 
 function buffered(v: View): View {
@@ -18,10 +19,12 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
     pending = useRef<Request | undefined>(undefined)
   const worker = useRef<Worker | undefined>(undefined)
   const fallback = useRef<ReturnType<typeof createMapPainter> | undefined>(undefined)
+  const watchdog = useRef<ReturnType<typeof createRenderWatchdog> | undefined>(undefined)
   const pixelRatio = lowPower ? 1 : window.devicePixelRatio
   const latest = useRef({ view, rails, tram, pixelRatio })
   latest.current = { view, rails, tram, pixelRatio }
 
+  const recover = useRef(() => {})
   const flush = useRef(() => {})
   flush.current = () => {
     if (!ready.current || busy.current || !pending.current) return
@@ -32,7 +35,8 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
       setBase(request.view)
     } else {
       busy.current = true
-      worker.current?.postMessage(request)
+      watchdog.current?.arm()
+      try { worker.current?.postMessage(request) } catch { watchdog.current?.cancel(); recover.current() }
     }
   }
 
@@ -43,7 +47,9 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
       pending.current = { ...initial, view: buffered(initial.view) }
       function useFallback() {
         if (disposed) return
+        watchdog.current?.cancel()
         worker.current?.terminate()
+        worker.current = undefined
         fallback.current ??= createMapPainter(getPaintData())
         ready.current = true
         busy.current = false
@@ -51,6 +57,8 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
         pending.current = { ...request, view: buffered(request.view) }
         flush.current()
       }
+      recover.current = useFallback
+      watchdog.current = createRenderWatchdog(useFallback)
       if (!('OffscreenCanvas' in window) || !('Worker' in window)) return useFallback()
       try {
         const instance = new RendererWorker()
@@ -63,19 +71,29 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
             data.bitmap?.close()
             return
           }
+          if (fallback.current) { data.bitmap?.close(); return }
+          watchdog.current?.cancel()
           if (data.error) return useFallback()
           if (data.ready) ready.current = true
           else {
             busy.current = false
-            const el = canvas.current!
-            el.width = data.bitmap.width
-            el.height = data.bitmap.height
-            el.getContext('2d')!.drawImage(data.bitmap, 0, 0)
+            try {
+              const el = canvas.current!
+              el.width = data.bitmap.width
+              el.height = data.bitmap.height
+              const context = el.getContext('2d')
+              if (!context) throw new Error('Canvas unavailable')
+              context.drawImage(data.bitmap, 0, 0)
+              setBase(data.view)
+            } catch {
+              data.bitmap?.close()
+              return useFallback()
+            }
             data.bitmap.close()
-            setBase(data.view)
           }
           flush.current()
         }
+        watchdog.current.arm()
         instance.postMessage({ data: getPaintData() })
       } catch {
         useFallback()
@@ -84,7 +102,12 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
     return () => {
       disposed = true
       clearTimeout(initialise)
+      watchdog.current?.cancel()
+      watchdog.current = undefined
+      recover.current = () => {}
       worker.current?.terminate()
+      worker.current = undefined
+      fallback.current = undefined
       ready.current = false
       busy.current = false
     }
@@ -97,20 +120,24 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
     marginY = (base.height * ratio - view.height) / 2
   const style = useRef('')
   const last = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); timer.current = undefined }, [])
   useEffect(() => {
     const key = `${rails}:${tram}:${pixelRatio}`
     const changed = style.current !== key
     const outside = Math.abs(dx) > marginX * 0.6 || Math.abs(dy) > marginY * 0.6
     if (!changed && !outside && ratio > 0.98 && ratio < 1.02) return
-    // One render in flight, one replaceable pending request, no event backlog.
+    // Throttle rather than debounce: continuous dragging must still refresh the buffer.
+    if (timer.current) return
     const delay = changed ? 0 : outside ? Math.max(0, 95 - (performance.now() - last.current)) : 140
-    const timer = setTimeout(() => {
-      style.current = key
+    timer.current = setTimeout(() => {
+      timer.current = undefined
+      const current = latest.current
+      style.current = `${current.rails}:${current.tram}:${current.pixelRatio}`
       last.current = performance.now()
-      pending.current = { view: buffered(view), rails, tram, pixelRatio }
+      pending.current = { ...current, view: buffered(current.view) }
       flush.current()
     }, delay)
-    return () => clearTimeout(timer)
   }, [view, rails, tram, ratio, dx, dy, marginX, marginY, pixelRatio])
 
   return { canvas, base, transform: `translate3d(${dx - marginX}px,${dy - marginY}px,0) scale(${ratio})` }
