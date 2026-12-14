@@ -6,7 +6,7 @@ import { formatDistance } from '../utils/simulation'
 import { distance } from '../utils/routingEngine'
 import type { RouteDraft } from '../types/transit'
 
-export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean; itineraryId?: string }
+export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean; itineraryId?: string; append?: boolean }
 
 export function PlatformPicker({
   request,
@@ -70,8 +70,7 @@ export function PlatformPicker({
       <div className="scroll-body px-panel platform-picker">
         <h3>{origin.name}</h3>
         <p className="subtle">
-          По умолчанию включён автовыбор. Можно оставить его или вручную указать сторону улицы и конкретную платформу —
-          изменить это можно в любой момент.
+          {request.append ? 'Выберите платформу для повторного посещения остановки. Можно также использовать автовыбор.' : 'По умолчанию включён автовыбор. Можно оставить его или вручную указать сторону улицы и конкретную платформу — изменить это можно в любой момент.'}
         </p>
         {draft.direction === 'bidirectional' && !request.returnOnly && (
           <div className="platform-tabs" role="tablist" aria-label="Направление платформы">

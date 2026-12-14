@@ -100,3 +100,16 @@ test('trip editor defaults to device time and permits choosing simulation', asyn
   assert.equal(changed.serviceSchedule.clock, 'simulated')
   await act(async () => root.unmount())
 })
+
+test('search selection of an existing stop is passed to the platform selection handler', async () => {
+  const { IndependentTripEditor } = await server.ssrLoadModule('/src/components/IndependentTripEditor.tsx')
+  const { StopSearch } = await server.ssrLoadModule('/src/components/Search.tsx')
+  const id = 's27717692'
+  const item = { id:'one', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:[id], legs:[] }
+  const draft = { type:'bus', number:'1', customName:'', stopIds:[id], direction:'oneway', vehicleCount:1, legs:[], itineraries:[item] }
+  let picked, root
+  await act(async () => { root = create(React.createElement(IndependentTripEditor, { draft, center:{x:0,y:0}, customStops:[], onUpdate() {}, onPick: value => {picked=value} })) })
+  await act(async () => root.root.findByType(StopSearch).props.onChoose(id))
+  assert.equal(picked, id)
+  await act(async () => root.unmount())
+})

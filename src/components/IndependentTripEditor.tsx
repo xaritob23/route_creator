@@ -2,12 +2,12 @@ import { Fragment, useMemo, useState } from 'react'
 import { getStop } from '../data/cityMapData'
 import type { Point, RouteDraft, RouteItinerary, CustomStop } from '../types/transit'
 import { changeStops } from '../utils/routingEngine'
-import { itineraryDraft, materializeItineraries, validItineraries } from '../utils/routeItineraries'
+import { itineraryDraft, materializeItineraries, reorderItineraryStops, validItineraries } from '../utils/routeItineraries'
 import { defaultHours } from '../utils/scheduledService'
 import { StopSearch } from './Search'
 import { hasAlternatives, platformSummary } from '../utils/platforms'
 
-export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms, onCreateStop }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void; onCreateStop?: () => void }) {
+export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms, onCreateStop, onPick }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void; onCreateStop?: () => void; onPick?: (id: string) => void }) {
   const [query, setQuery] = useState('')
   const itineraries = draft.itineraries
   const valid = useMemo(() => itineraries ? validItineraries(draft, itineraries) : false, [draft, itineraries, customStops])
@@ -17,6 +17,7 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
   const setAll = (next: RouteItinerary[]) => onUpdate({ itineraries: next }, true)
   const patch = (change: Partial<RouteItinerary>) => setAll(itineraries.map((t, i) => i === index ? { ...t, ...change } : t))
   const setStops = (ids: string[]) => { const next = changeStops(itineraryDraft(draft, trip), ids); patch({ stopIds: next.stopIds, legs: next.legs, platforms: next.platforms }) }
+  const reorder = (order: number[]) => { const next = reorderItineraryStops(draft, trip, order); patch({ stopIds: next.stopIds, legs: next.legs, platforms: next.platforms }) }
   const add = () => {
     const pairId = globalThis.crypto?.randomUUID?.() ?? `pair-${Date.now()}-${Math.random()}`
     const make = (direction: 'forward' | 'backward'): RouteItinerary => ({ id: `${pairId}-${direction}`, pairId, pairDirection: direction, description: '', ...defaultHours(draft.category), direction: 'oneway', stopIds: [], legs: [] })
@@ -31,14 +32,14 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
     <label className="trip-description-field">Описание<input value={trip.description} maxLength={120} onChange={e => patch({ description: e.target.value })} placeholder="Например, от Областной больницы" /></label>
     <div className="compact-row"><label>С <input aria-label="Начало работы рейса" type="time" value={trip.start} onChange={e => patch({ start: e.target.value })} /></label><label>До <input aria-label="Конец работы рейса" type="time" value={trip.end} onChange={e => patch({ end: e.target.value })} /></label></div>
     <label className="compact-row"><input type="checkbox" checked={trip.direction === 'loop'} onChange={e => patch({ direction: e.target.checked ? 'loop' : 'oneway' })} /> Кольцевой рейс</label>
-    <p className="compact-hint">Выбирайте остановки на карте или поиском. Перетащите линию, чтобы изменить путь выбранного рейса.</p>
+    <p className="compact-hint">Выбирайте остановки на карте или поиском. Чтобы посетить остановку снова, выберите её ещё раз и укажите платформу. Перетащите линию, чтобы изменить путь.</p>
     <button type="button" className="new-route-stop" onClick={onCreateStop}>+ Своя остановка</button>
-    <StopSearch query={query} setQuery={setQuery} center={center} tram={draft.type === 'tram'} customStops={customStops} onChoose={id => { if (trip.stopIds[trip.stopIds.length - 1] !== id) setStops([...trip.stopIds, id]) }}>
+    <StopSearch query={query} setQuery={setQuery} center={center} tram={draft.type === 'tram'} customStops={customStops} onChoose={id => onPick ? onPick(id) : setStops([...trip.stopIds, id])}>
       <div className="edit-list">{trip.stopIds.map((id, i) => <Fragment key={`${id}-${i}`}><div className="edit-row">
         <span className="edit-index">{i + 1}</span><button type="button" className="edit-name" onClick={() => onFocus?.(i)}>{getStop(id)?.name ?? id}</button>
-        <button type="button" className="icon-button mini" disabled={i === 0} aria-label="Выше" onClick={() => {const ids = [...trip.stopIds]; [ids[i-1], ids[i]] = [ids[i], ids[i-1]]; setStops(ids)}}>↑</button>
-        <button type="button" className="icon-button mini" disabled={i === trip.stopIds.length - 1} aria-label="Ниже" onClick={() => {const ids = [...trip.stopIds]; [ids[i+1], ids[i]] = [ids[i], ids[i+1]]; setStops(ids)}}>↓</button>
-        <button type="button" className="icon-button mini danger" aria-label="Удалить остановку" onClick={() => setStops(trip.stopIds.filter((_, j) => j !== i))}>×</button>
+        <button type="button" className="icon-button mini" disabled={i === 0} aria-label="Выше" onClick={() => {const order = trip.stopIds.map((_, j) => j); [order[i-1], order[i]] = [order[i], order[i-1]]; reorder(order)}}>↑</button>
+        <button type="button" className="icon-button mini" disabled={i === trip.stopIds.length - 1} aria-label="Ниже" onClick={() => {const order = trip.stopIds.map((_, j) => j); [order[i+1], order[i]] = [order[i], order[i+1]]; reorder(order)}}>↓</button>
+        <button type="button" className="icon-button mini danger" aria-label="Удалить остановку" onClick={() => reorder(trip.stopIds.map((_, j) => j).filter(j => j !== i))}>×</button>
       </div>
         {!!trip.legs[i]?.length && <button type="button" className="link-button" onClick={() => patch({ legs: trip.legs.map((leg, j) => i === j ? [] : leg) })}>Сбросить путь после этой остановки</button>}
         {hasAlternatives(id) && <button type="button" className="platform-edit" onClick={() => onPlatforms?.(i)}>{trip.platforms?.[i] == null ? 'Автовыбор платформы' : platformSummary(id, trip.platforms[i])} · изменить</button>}

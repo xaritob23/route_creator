@@ -359,3 +359,30 @@ test('legacy itinerary outside segment is discarded without losing its stops', (
   assert.deepEqual(route.data.itineraries[0].stopIds, item.stopIds)
   assert.equal(route.data.itineraries[0].description, 'test')
 })
+
+test('repeated stop visits can use separate platforms and survive route serialization', async () => {
+  const stop = db.getStop('s27717692')
+  const [first, second] = stop.nodes
+  const data = { ...bus, direction:'oneway', stopIds:[stop.id, stop.id], legs:[[]], platforms:[first, second], serviceSchedule:undefined }
+  const geometry = computeGeometry(data)
+  assert.equal(geometry.error, undefined)
+  assert.deepEqual(geometry.platforms, [first, second])
+  assert.ok(geometry.length > 0)
+  assert.ok(computeGeometry({ ...data, platforms:[first, first] }).error)
+  const item = { id:'repeat', description:'', start:'00:00', end:'00:00', direction:'oneway', stopIds:data.stopIds, legs:data.legs, platforms:data.platforms }
+  const route = makeRoute({ ...data, itineraries:[item] }, 0)
+  assert.ok(route)
+  const restored = makeRoute(JSON.parse(JSON.stringify(route.data)), 0)
+  assert.deepEqual(restored.compiledItineraries[0].trip.geometry.platforms, [first, second])
+})
+
+test('removing or moving a repeated stop preserves platforms by occurrence', async () => {
+  const { reorderItineraryStops } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
+  const a = bus.stopIds[0], b = bus.stopIds[1]
+  const item = { id:'test', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:[a,b,a], platforms:[10,20,30], legs:[[],[]] }
+  const removed = reorderItineraryStops(bus, item, [1,2])
+  assert.deepEqual(removed.stopIds, [b,a])
+  assert.deepEqual(removed.platforms, [20,30])
+  const moved = reorderItineraryStops(bus, item, [2,1,0])
+  assert.deepEqual(moved.platforms, [30,20,10])
+})

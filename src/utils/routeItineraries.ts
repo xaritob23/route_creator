@@ -1,5 +1,5 @@
 import type { Geometry, RouteDraft, RouteItinerary } from '../types/transit'
-import { computeGeometry, returnDraft } from './routingEngine'
+import { changeStops, computeGeometry, returnDraft } from './routingEngine'
 import { clockMinutes, defaultHours } from './scheduledService'
 
 /** Derive independent copies without mutating or discarding legacy route fields. */
@@ -48,4 +48,21 @@ export function validItineraries(route: RouteDraft, itineraries: RouteItinerary[
     const geometry = itineraryGeometry(route, t)
     return !geometry.error && geometry.length > 0
   })
+}
+
+/** Reorder/remove by occurrence rather than stop ID: a stop can appear twice. */
+export function reorderItineraryStops(route: RouteDraft, itinerary: RouteItinerary, order: number[]) {
+  const base = itineraryDraft(route, itinerary)
+  const ids = order.map(i => itinerary.stopIds[i])
+  const next = changeStops(base, ids)
+  next.platforms = order.map(i => itinerary.platforms?.[i] ?? null)
+  const ordered = (indices: number[], stops: string[]) =>
+    itinerary.direction === 'loop' && stops.length > 1 && stops[0] !== stops[stops.length - 1] ? [...indices, indices[0]] : indices
+  const oldOrder = ordered(itinerary.stopIds.map((_, i) => i), itinerary.stopIds)
+  const newOrder = ordered(order, ids)
+  next.legs = newOrder.slice(1).map((end, i) => {
+    const oldLeg = oldOrder.findIndex((start, j) => start === newOrder[i] && oldOrder[j + 1] === end)
+    return oldLeg < 0 ? [] : itinerary.legs[oldLeg] ?? []
+  })
+  return next
 }

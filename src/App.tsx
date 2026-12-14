@@ -319,18 +319,25 @@ export function App() {
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
-    if (selectedItinerary) appendItineraryStop(id, fromSearch)
+    if (selectedItinerary) {
+      if (selectedItinerary.stopIds.includes(id)) {
+        setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
+        setPlatformPreview(undefined)
+        if (lowPower) camera.focus(s, camera.view.zoom)
+        else camera.fit(platformsAt(id).slice(0, 12), true)
+      } else appendItineraryStop(id, fromSearch)
+    }
     else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)
   }
 
-  function appendItineraryStop(id: string, focus = false, errorPrefix = '') {
+  function appendItineraryStop(id: string, focus = false, errorPrefix = '', platform: number | null = null) {
     if (!draft || !selectedItinerary || !draft.itineraries) return false
     const stop = getStop(id)
     if (!stop || stop.hasTram !== (draft.type === 'tram')) { message(`${errorPrefix}Выберите остановку для этого вида транспорта.`); return false }
-    if (selectedItinerary.stopIds.at(-1) === id) { message('Эта остановка уже выбрана последней'); return false }
     const base = itineraryDraft(draft, selectedItinerary)
     const next = changeStops(base, [...selectedItinerary.stopIds, id])
+    next.platforms[next.stopIds.length - 1] = platform
     const candidate = { ...base, ...next }
     const result = computeGeometry(candidate)
     if (result.error) { message(errorPrefix + result.error); return false }
@@ -402,6 +409,13 @@ export function App() {
       (backward != null && !options.some((p) => p.node === backward))
     )
       return message('Платформа не относится к выбранной остановке')
+    if (platformRequest.itineraryId && platformRequest.append && draft.itineraries) {
+      if (selectedItinerary?.id !== platformRequest.itineraryId) return
+      if (!appendItineraryStop(id, false, '', forward)) return
+      setPlatformRequest(undefined)
+      setPlatformPreview(undefined)
+      return
+    }
     if (platformRequest.itineraryId && platformRequest.index != null && draft.itineraries) {
       const itinerary = draft.itineraries.find(t => t.id === platformRequest.itineraryId)
       if (!itinerary) return
