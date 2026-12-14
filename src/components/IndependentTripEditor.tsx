@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { getStop } from '../data/cityMapData'
 import type { Point, RouteDraft, RouteItinerary, CustomStop } from '../types/transit'
 import { changeStops } from '../utils/routingEngine'
-import { itineraryDraft, materializeItineraries, reorderItineraryStops, validItineraries } from '../utils/routeItineraries'
+import { itineraryDraft, itineraryLabel, materializeItineraries, reorderItineraryStops, validItineraries } from '../utils/routeItineraries'
 import { defaultHours } from '../utils/scheduledService'
 import { StopSearch } from './Search'
 import { hasAlternatives, platformSummary } from '../utils/platforms'
@@ -28,7 +28,9 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
     <div className="compact-row"><strong>Пары рейсов и остановки</strong><button type="button" className="link-button" onClick={add}>+ Пара туда / обратно</button></div>
     <label className="compact-row">Часы <select aria-label="Источник времени рейсов" value={draft.serviceSchedule?.clock ?? 'real'} onChange={e => onUpdate({ serviceSchedule: { clock: e.target.value as 'real' | 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: draft.serviceSchedule?.simulatedStart } })}><option value="simulated">Симуляция</option><option value="real">Время устройства</option></select></label>
     {draft.serviceSchedule?.clock === 'simulated' && <label className="compact-row">Начало симуляции <input type="time" value={draft.serviceSchedule?.simulatedStart ?? ''} onChange={e => onUpdate({ serviceSchedule: { clock: 'simulated', trips: draft.serviceSchedule?.trips ?? [], simulatedStart: e.target.value || undefined } })} /></label>}
-    <label className="trip-description-field">Выберите рейс<select value={index} onChange={e => {onSelect?.(itineraries[Number(e.target.value)].id); setQuery('')}}>{itineraries.map((t, i) => <option value={i} key={t.id}>{t.pairId ? `Пара ${[...new Set(itineraries.map(x => x.pairId).filter(Boolean))].indexOf(t.pairId) + 1} · ${t.pairDirection === 'backward' ? 'Обратно' : 'Туда'}` : `Сохранённый рейс ${i + 1}`} · {t.description || 'Без названия'}</option>)}</select></label>
+    <label className="trip-description-field">Выберите рейс<select value={index} onChange={e => {onSelect?.(itineraries[Number(e.target.value)].id); setQuery('')}}>{itineraries.map((t, i) => <option value={i} key={t.id}>{itineraryLabel(itineraries, t)}{t.enabled === false ? ' · отключён' : ''}</option>)}</select></label>
+    <label className="compact-row"><input type="checkbox" checked={trip.enabled !== false} onChange={e => patch({ enabled: e.target.checked })} /> Рейс включён</label>
+    {trip.enabled === false && <p className="compact-hint">Рейс отключён, но его настройки сохранены. Если в паре остаётся одно направление, машина мгновенно возвращается к его началу.</p>}
     <label className="trip-description-field">Описание<input value={trip.description} maxLength={120} onChange={e => patch({ description: e.target.value })} placeholder="Например, от Областной больницы" /></label>
     <div className="compact-row"><label>С <input aria-label="Начало работы рейса" type="time" value={trip.start} onChange={e => patch({ start: e.target.value })} /></label><label>До <input aria-label="Конец работы рейса" type="time" value={trip.end} onChange={e => patch({ end: e.target.value })} /></label></div>
     <label className="compact-row"><input type="checkbox" checked={trip.direction === 'loop'} onChange={e => patch({ direction: e.target.checked ? 'loop' : 'oneway' })} /> Кольцевой рейс</label>
@@ -46,6 +48,6 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
       </Fragment>)}</div>
     </StopSearch>
     <button type="button" className="link-button" disabled={itineraries.length <= (trip.pairId ? 2 : 1)} onClick={() => { const remaining = itineraries.filter(t => trip.pairId ? t.pairId !== trip.pairId : t.id !== trip.id); setAll(remaining); onSelect?.(remaining[0].id) }}>{trip.pairId ? 'Удалить эту пару' : 'Удалить этот рейс'}</button>
-    {!valid && <p className="message" role="alert">Добавьте не менее двух связанных остановок каждому рейсу (для кольцевого — три) и проверьте время.</p>}
+    {!valid && <p className="message" role="alert">Включите хотя бы один рейс, добавьте не менее двух связанных остановок каждому включённому рейсу (для кольцевого — три) и проверьте время.</p>}
   </section>
 }

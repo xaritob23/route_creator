@@ -386,3 +386,57 @@ test('removing or moving a repeated stop preserves platforms by occurrence', asy
   const moved = reorderItineraryStops(bus, item, [2,1,0])
   assert.deepEqual(moved.platforms, [30,20,10])
 })
+
+test('stop panel lists every enabled itinerary even without an assigned vehicle', async () => {
+  const { routeStopCount } = await server.ssrLoadModule('/src/utils/simulation.ts')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const React = await import('react')
+  const { StopPanel } = await server.ssrLoadModule('/src/components/SidebarPanel.tsx')
+  const [a, b, c] = bus.stopIds
+  const base = { description:'', start:'00:00', end:'00:00', direction:'oneway', legs:[[]] }
+  const itineraries = [
+    { ...base, id:'p1f', pairId:'one', pairDirection:'forward', stopIds:[a,b] },
+    { ...base, id:'p1b', pairId:'one', pairDirection:'backward', stopIds:[b,a] },
+    { ...base, id:'p2f', pairId:'two', pairDirection:'forward', stopIds:[a,c] },
+    { ...base, id:'p2b', pairId:'two', pairDirection:'backward', stopIds:[c,a], enabled:false },
+  ]
+  const route = makeRoute({ ...bus, stopIds:[], itineraries }, 0)
+  assert.ok(route)
+  assert.equal(routeStopCount(route), 3)
+  const arrivals = stopArrivals(a, [route], [])
+  assert.deepEqual(arrivals.map(r => r.itineraryId), ['p1f','p1b','p2f'])
+  assert.ok(arrivals.every(r => r.times.length === 0))
+  const html = renderToStaticMarkup(React.createElement(StopPanel, {stop:db.getStop(a), routes:[route], vehicles:[], onBack(){}, onRoute(){}, onCreate(){}}))
+  assert.match(html, /Пара 2 · Туда/)
+  assert.match(html, /Нет прогноза/)
+})
+
+test('single-direction pair returns instantly but a normal pair continues from its terminal', async () => {
+  const { ItineraryDispatcher } = await server.ssrLoadModule('/src/utils/itineraryDispatcher.ts')
+  const start = new Date(2026, 2, 10, 12).getTime()
+  const item = (id, pairId, stops) => ({ definition:{id, pairId, direction:'oneway', stopIds:stops, start:'00:00', end:'00:00'}, trip:{duration:10} })
+  const single = new ItineraryDispatcher([item('out','single',['A','B'])], 1, start, () => 0)
+  assert.equal(single.at(start)[0].itinerary.definition.id, 'out')
+  const returned = single.at(start + 10000)[0]
+  assert.equal(returned.itinerary.definition.id, 'out')
+  assert.equal(returned.departed, start + 10000)
+  const pair = new ItineraryDispatcher([item('there','pair',['A','B']), item('back','pair',['B','A'])], 1, start, () => 0)
+  assert.equal(pair.at(start)[0].itinerary.definition.id, 'there')
+  assert.equal(pair.at(start + 10000)[0].itinerary.definition.id, 'back')
+  const unrelated = new ItineraryDispatcher([item('legacy',undefined,['A','B'])], 1, start, () => 0)
+  assert.equal(unrelated.at(start).length, 1)
+  assert.equal(unrelated.at(start + 10000).length, 0)
+})
+
+test('disabled direction is preserved but not compiled or required to have stops', async () => {
+  const { validItineraries } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
+  const base = { description:'', start:'05:30', end:'01:00', direction:'oneway', legs:[] }
+  const trips = [ { ...base, id:'there', pairId:'p', pairDirection:'forward', stopIds:bus.stopIds.slice(0,2) }, { ...base, id:'back', pairId:'p', pairDirection:'backward', stopIds:[], enabled:false } ]
+  assert.ok(validItineraries(bus, trips))
+  const route = makeRoute(JSON.parse(JSON.stringify({ ...bus, itineraries:trips })), 0)
+  assert.ok(route)
+  assert.deepEqual(route.compiledItineraries.map(t => t.definition.id), ['there'])
+  assert.equal(route.data.itineraries[1].enabled, false)
+  assert.equal(validItineraries(bus, trips.map(t => ({...t, enabled:false}))), false)
+  assert.equal(validItineraries(bus, trips.map(t => ({...t, enabled:true}))), false)
+})

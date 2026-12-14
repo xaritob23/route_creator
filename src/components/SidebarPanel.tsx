@@ -29,7 +29,8 @@ import {
   type TransportType,
   type Vehicle,
 } from '../types/transit'
-import { arrivalText, formatDistance, minutes, stopArrivals, stopsText } from '../utils/simulation'
+import { arrivalText, formatDistance, minutes, routeStopCount, stopArrivals, stopsText } from '../utils/simulation'
+import { itineraryLabel } from '../utils/routeItineraries'
 import { RouteBadge, TransportGlyph } from './TransportIcons'
 import { findStops, normalize, SearchField, StopResults } from './Search'
 import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
@@ -221,7 +222,7 @@ export function Catalog({
                 <span className="min-w-0">
                   <strong className="line-clamp-2">{r.name}</strong>
                   <small>
-                    {stopsText(r.data.stopIds.length)} · {formatDistance(r.forward.geometry.length)}
+                    {stopsText(routeStopCount(r))} · {formatDistance(r.forward.geometry.length)}
                   </small>
                 </span>
               </button>
@@ -318,12 +319,12 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, o
         <div className="border-t border-black/8 pt-4 pb-2">
           <h3>Ближайшее прибытие</h3>
           {arrivals.length ? (
-            arrivals.map(({ route: r, to, times }, i) => (
+            arrivals.map(({ route: r, to, times, itineraryId }, i) => (
               <button className="list-row" key={`${r.data.id}-${i}`} onClick={() => onRoute(r)}>
                 <RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} />
-                <strong className="flex-1 min-w-0 truncate">{to}</strong>
+                <span className="flex-1 min-w-0"><strong className="block truncate">{to}</strong>{itineraryId && r.data.itineraries && <small>{itineraryLabel(r.data.itineraries, r.data.itineraries.find(t => t.id === itineraryId)!)}</small>}</span>
                 <div className="arrival-time">
-                  {arrivalText(times[0])}
+                  {times.length ? arrivalText(times[0]) : 'Нет прогноза'}
                   {!!times[1] && <small>Затем {minutes(times[1])}</small>}
                 </div>
               </button>
@@ -450,7 +451,7 @@ export function RoutePanel({
         )}
         <h3 className="mt-5 mb-2 flex items-center gap-2">
           Остановки<span className="small-count">{stops.length}</span>
-          {r.compiledItineraries && !vehicle && <select aria-label="Выберите рейс" value={Math.min(itineraryIndex, r.compiledItineraries.length - 1)} onChange={e => setItineraryIndex(Number(e.target.value))}>{r.compiledItineraries.map((item, i) => <option key={item.definition.id} value={i}>{item.definition.description || `Рейс ${i + 1}`}</option>)}</select>}
+          {r.compiledItineraries && !vehicle && <select aria-label="Выберите рейс" value={Math.min(itineraryIndex, r.compiledItineraries.length - 1)} onChange={e => setItineraryIndex(Number(e.target.value))}>{r.compiledItineraries.map((item, i) => <option key={item.definition.id} value={i}>{itineraryLabel(data.itineraries!, item.definition)}</option>)}</select>}
           {!r.compiledItineraries && r.backward && !vehicle && <button className="link-button" onClick={() => setShowReturn((v) => !v)}>{showReturn ? 'Обратно' : 'Туда'} · переключить</button>}
         </h3>
         <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>

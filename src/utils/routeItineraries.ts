@@ -43,11 +43,21 @@ export function itineraryGeometry(route: RouteDraft, itinerary: RouteItinerary):
 }
 
 export function validItineraries(route: RouteDraft, itineraries: RouteItinerary[]): boolean {
-  return itineraries.length > 0 && new Set(itineraries.map(t => t.id)).size === itineraries.length && itineraries.every(t => {
+  return itineraries.some(t => t.enabled !== false) && new Set(itineraries.map(t => t.id)).size === itineraries.length && itineraries.every(t => {
+    if (!t.id) return false
+    if (t.enabled === false) return true
     if (!t.id || clockMinutes(t.start) === undefined || clockMinutes(t.end) === undefined || t.stopIds.length < (t.direction === 'loop' ? 3 : 2)) return false
     const geometry = itineraryGeometry(route, t)
     return !geometry.error && geometry.length > 0
   })
+}
+
+
+/** Consistent labels across the editor, stop panel and route details. */
+export function itineraryLabel(itineraries: RouteItinerary[], trip: RouteItinerary): string {
+  const pairs = [...new Set(itineraries.map(t => t.pairId).filter((id): id is string => !!id))]
+  const name = trip.pairId ? `Пара ${pairs.indexOf(trip.pairId) + 1} · ${trip.pairDirection === 'backward' ? 'Обратно' : 'Туда'}` : `Рейс ${itineraries.indexOf(trip) + 1}`
+  return trip.description ? `${name} · ${trip.description}` : name
 }
 
 /** Reorder/remove by occurrence rather than stop ID: a stop can appear twice. */

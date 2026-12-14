@@ -85,6 +85,8 @@ export interface RouteItinerary {
   direction: 'oneway' | 'loop'
   pairId?: string
   pairDirection?: 'forward' | 'backward'
+  // Absent in older saves means enabled. Disabled directions remain editable.
+  enabled?: boolean
   stopIds: string[]
   legs: ViaPoint[][]
   platforms?: (number | null)[]

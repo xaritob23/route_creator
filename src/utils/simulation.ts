@@ -49,7 +49,7 @@ export function makeRoute(input: RouteData, launchedAt: number): TransitRoute | 
   if (!TRANSPORT_META[data.type] || !Number.isInteger(data.vehicleCount) || data.vehicleCount < 1 || data.vehicleCount > MAX_VEHICLES) return
   if (data.itineraries) {
     if (!validItineraries(data, data.itineraries)) return
-    const compiledItineraries = data.itineraries.map(definition => ({ definition, trip: schedule(itineraryGeometry(data, definition), data.type) }))
+    const compiledItineraries = data.itineraries.filter(definition => definition.enabled !== false).map(definition => ({ definition, trip: schedule(itineraryGeometry(data, definition), data.type) }))
     const forward = compiledItineraries[0].trip, backward = compiledItineraries[1]?.trip
     const first = getStop(forward.geometry.stopIds[0]), last = getStop(forward.geometry.stopIds[forward.geometry.stopIds.length - 1])
     const name = data.customName.trim() || (compiledItineraries[0].definition.direction === 'loop' ? `Кольцевой: ${first.name}` : `${first.name} – ${last.name}`)
@@ -171,17 +171,19 @@ export function vehiclesAt(route: TransitRoute, now: number): Vehicle[] {
 }
 
 export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehicle[]) {
-  const results: { route: TransitRoute; to: string; times: number[] }[] = []
+  const results: { route: TransitRoute; to: string; times: number[]; itineraryId?: string }[] = []
   for (const route of routes) {
     const fleet = vehicles.filter((v) => v.route === route)
-    if (!fleet.length) continue
-    for (const trip of route.compiledItineraries ? route.compiledItineraries.map(i => i.trip) : [route.forward, route.backward]) {
-      if (!trip) continue
+    const trips = route.compiledItineraries
+      ? route.compiledItineraries.map(({ trip, definition }) => ({ trip, definition }))
+      : [route.forward, route.backward].filter((trip): trip is Trip => !!trip).map(trip => ({ trip, definition: undefined }))
+    for (const { trip, definition } of trips) {
       const { geometry, arrivals, dwell } = trip
       const times: number[] = []
+      let servesStop = false
       for (let i = 0; i < geometry.stopIds.length; i++) {
-        if (geometry.stopIds[i] !== id || (i === geometry.stopIds.length - 1 && route.data.direction === 'loop'))
-          continue
+        if (geometry.stopIds[i] !== id || (i === geometry.stopIds.length - 1 && (definition?.direction ?? route.data.direction) === 'loop')) continue
+        servesStop = true
         const targetTime = arrivals[i] + (trip === route.forward ? 0 : route.forward.duration)
         for (const v of fleet) {
           if (route.data.serviceSchedule || route.compiledItineraries) {
@@ -195,19 +197,19 @@ export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehic
           }
         }
       }
-      if (times.length) {
+      if (servesStop) {
         const dest = getStop(geometry.stopIds[geometry.stopIds.length - 1])
-        const to =
-          route.data.direction === 'loop'
-            ? 'Кольцевой маршрут'
-            : dest.id === id
-              ? 'Конечная остановка'
-              : `До: ${dest.name}`
-        results.push({ route, to, times: times.sort((a, b) => a - b) })
+        const to = (definition?.direction ?? route.data.direction) === 'loop' ? 'Кольцевой маршрут' : dest.id === id ? 'Конечная остановка' : `До: ${dest.name}`
+        results.push({ route, to, times: times.sort((a, b) => a - b), itineraryId: definition?.id })
       }
     }
   }
-  return results.sort((a, b) => a.times[0] - b.times[0])
+  return results.sort((a, b) => (a.times[0] ?? Infinity) - (b.times[0] ?? Infinity))
+}
+
+/** Count distinct stops served by all enabled itineraries, not stale legacy fields. */
+export function routeStopCount(route: TransitRoute): number {
+  return new Set(route.compiledItineraries ? route.compiledItineraries.flatMap(i => i.definition.stopIds) : [...route.data.stopIds, ...(route.data.returnStopIds ?? [])]).size
 }
 
 export const formatDistance = (metres: number) =>
