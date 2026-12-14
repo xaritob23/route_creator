@@ -113,3 +113,18 @@ test('search selection of an existing stop is passed to the platform selection h
   assert.equal(picked, id)
   await act(async () => root.unmount())
 })
+
+test('a direction can be disabled without discarding its settings', async () => {
+  const { IndependentTripEditor } = await server.ssrLoadModule('/src/components/IndependentTripEditor.tsx')
+  const item = { id:'f', pairId:'p', pairDirection:'forward', description:'Тест', start:'05:30', end:'01:00', direction:'oneway', stopIds:['s1253685275','s1253685207'], legs:[] }
+  const back = { ...item, id:'b', pairDirection:'backward', stopIds:[...item.stopIds].reverse() }
+  const draft = { type:'bus', number:'1', customName:'', stopIds:[], direction:'bidirectional', vehicleCount:1, legs:[], itineraries:[item,back] }
+  let changed, root
+  await act(async () => { root = create(React.createElement(IndependentTripEditor, { draft, center:{x:0,y:0}, customStops:[], selectedId:'b', onUpdate: d => {changed=d} })) })
+  const toggle = root.root.findAllByType('input').find(el => el.props.type === 'checkbox' && el.props.checked === true)
+  await act(async () => toggle.props.onChange({target:{checked:false}}))
+  assert.equal(changed.itineraries[1].enabled, false)
+  assert.deepEqual(changed.itineraries[1].stopIds, back.stopIds)
+  assert.equal(changed.itineraries[0].enabled, undefined)
+  await act(async () => root.unmount())
+})
