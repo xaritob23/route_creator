@@ -306,7 +306,7 @@ export function RouteBuilderPanel({
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
-        <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} onCreateStop={onCreateStop} />
+        <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} onCreateStop={onCreateStop} onPick={onPick} />
         {!draft.itineraries && <>
         <ScheduleEditor draft={draft} onUpdate={onUpdate} />
         {direction === 'bidirectional' && n >= 2 && (

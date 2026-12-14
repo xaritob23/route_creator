@@ -439,7 +439,6 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
     }))
     for (let leg = 0; leg < stopIds.length - 1; leg++) {
       const next = stopIds[leg + 1]
-      if (next === stopIds[leg]) return fail('Две одинаковые остановки подряд')
       const path = draft.legs[reverse ? stopIds.length - 2 - leg : leg] || []
       if (path.some((v) => !edges[v.edgeId] || (edges[v.edgeId].kind === 6) !== tram)) return fail('Точка вне сети')
       const via = reverse
@@ -457,6 +456,9 @@ export function createRoutingEngine({ edges, nodes, stops: TRANSIT_STOPS }: Rout
             const origin = prev.origin
             if (loop && leg === stopIds.length - 2 && index === targets.length - 1 && b.platform !== origin) continue
             const a = prev.anchor
+            // Consecutive visits to the same stop are meaningful only when
+            // they use different physical platforms, including in auto mode.
+            if (next === stopIds[leg] && index === targets.length - 1 && !via.length && a.platform === b.platform) continue
             const same = a.link && a.link === b.link && a.costIn <= b.costIn
             const route = same ? null : connect(a.exit, b.enter)
             if (!same && !route) continue
