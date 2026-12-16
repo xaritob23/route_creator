@@ -33,6 +33,7 @@ import { useStableActions, useSettledValue } from './utils/useStableActions'
 import { warmUpRouting } from './utils/routingPreview'
 import { CityManager } from './components/CityManager'
 import { loadTheme, saveTheme } from './utils/theme'
+import { selectPlatformOrOpenPicker } from './utils/platformSelection'
 import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
 import {
   loadCustomStops,
@@ -323,10 +324,14 @@ export function App() {
       return
     }
     if (selectedItinerary) {
-      setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true, initialPlatform: platform })
-      setPlatformPreview(undefined)
-      if (lowPower) camera.focus(s, camera.view.zoom)
-      else camera.fit(platformsAt(id).slice(0, 12), true)
+      selectPlatformOrOpenPicker(platform,
+        node => { appendItineraryStop(id, fromSearch, '', node) },
+        () => {
+          setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
+          setPlatformPreview(undefined)
+          if (lowPower) camera.focus(s, camera.view.zoom)
+          else camera.fit(platformsAt(id).slice(0, 12), true)
+        })
     }
     else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)

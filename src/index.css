@@ -603,3 +603,7 @@
 .itinerary-row.past { opacity: 1; color: var(--muted); }
 .itinerary-row.past::before, .itinerary-row.past::after { background: #a8adb3; border-color: #a8adb3; }
 .itinerary-row.current { background: var(--light); font-weight: 650; }
+/* Keep the category color toggle compact instead of inheriting text-field sizing. */
+.route-fields label.category-color-toggle { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+.route-fields .category-color-toggle input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border-radius: 3px; accent-color: #397cf6; }
+.app[data-theme="dark"] .type-option[aria-pressed=true] { background: color-mix(in srgb, var(--type) 24%, #1c1f23); color: #fff; }
