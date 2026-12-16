@@ -5,6 +5,7 @@ import { routeAppearance } from '../utils/routeAppearance'
 import type { SimulationClock } from '../utils/simulationClock'
 import { vehiclesAt } from '../utils/simulation'
 import { prepare } from '../map/paintMap'
+import { drawDirectionPointer } from '../map/vehicleMarker'
 
 const body = new Path2D('M0-12A12 12 0 1 1 0 12A12 12 0 1 1 0-12Z')
 
@@ -176,6 +177,7 @@ export const VehicleLayer = memo(function VehicleLayer({
             ctx.fillStyle = meta.color
             ctx.strokeStyle = 'white'
             ctx.lineWidth = 2.3
+            drawDirectionPointer(ctx as CanvasRenderingContext2D, vehicle.angle)
             ctx.fill(body)
             ctx.stroke(body)
             ctx.drawImage(icon, -13, -13, 26, 26)
