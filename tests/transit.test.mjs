@@ -400,7 +400,7 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
     { ...base, id:'p2f', pairId:'two', pairDirection:'forward', stopIds:[a,c] },
     { ...base, id:'p2b', pairId:'two', pairDirection:'backward', stopIds:[c,a], enabled:false },
   ]
-  const route = makeRoute({ ...bus, stopIds:[], itineraries }, 0)
+  const route = makeRoute({ ...bus, number:'Т1', operator:'МТД', stopIds:[], itineraries }, 0)
   assert.ok(route)
   assert.equal(routeStopCount(route), 3)
   const arrivals = stopArrivals(a, [route], [])
@@ -409,6 +409,8 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
   const html = renderToStaticMarkup(React.createElement(StopPanel, {stop:db.getStop(a), routes:[route], vehicles:[], onBack(){}, onRoute(){}, onCreate(){}}))
   assert.match(html, /Пара 2 · Туда/)
   assert.match(html, /Нет прогноза/)
+  assert.match(html, /МТД/)
+  assert.match(html, /Ещё 2 рейса/)
 })
 
 test('single-direction pair returns instantly but a normal pair continues from its terminal', async () => {

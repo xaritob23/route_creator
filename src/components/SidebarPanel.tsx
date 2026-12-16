@@ -274,6 +274,13 @@ interface StopProps {
 export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, onEdit, onDelete }: StopProps) {
   const arrivals = stopArrivals(stop.id, routes, vehicles)
   const custom = isCustomStop(stop) ? stop : undefined
+  const groups = Array.from(new Set(arrivals.map(a => a.route))).map(route => ({ route, arrivals: arrivals.filter(a => a.route === route) }))
+  const byMode = TRANSPORT_ORDER.map(type => ({ type, routes: groups.filter(g => g.route.data.type === type) })).filter(group => group.routes.length)
+  const arrivalRow = ({ route: r, to, times, itineraryId }: typeof arrivals[number]) => <button className="stop-arrival-row" key={`${r.data.id}-${itineraryId ?? to}`} onClick={() => onRoute(r)}>
+    <span className="arrival-icon" style={{ background: routeAppearance(r.data).color, color: routeAppearance(r.data).textColor }}><TransportGlyph type={r.data.type} size={18}/></span>
+    <span className="arrival-details"><strong>{r.data.number}{r.data.operator && <span className="arrival-operator"> · {r.data.operator}</span>}</strong><small>{to}</small>{itineraryId && r.data.itineraries && <small>{itineraryLabel(r.data.itineraries, r.data.itineraries.find(t => t.id === itineraryId)!)}</small>}</span>
+    <span className="arrival-time">{times.length ? arrivalText(times[0]) : 'Нет прогноза'}{times.length > 1 && <small>Затем {times.slice(1, 3).map(minutes).join(', ')}</small>}</span>
+  </button>
   return (
     <>
       <div className="panel-head">
@@ -316,22 +323,10 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, o
             )}
           </div>
         </div>
-        <div className="border-t border-black/8 pt-4 pb-2">
-          <h3>Ближайшее прибытие</h3>
-          {arrivals.length ? (
-            arrivals.map(({ route: r, to, times, itineraryId }, i) => (
-              <button className="list-row" key={`${r.data.id}-${i}`} onClick={() => onRoute(r)}>
-                <RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} />
-                <span className="flex-1 min-w-0"><strong className="block truncate">{to}</strong>{itineraryId && r.data.itineraries && <small>{itineraryLabel(r.data.itineraries, r.data.itineraries.find(t => t.id === itineraryId)!)}</small>}</span>
-                <div className="arrival-time">
-                  {times.length ? arrivalText(times[0]) : 'Нет прогноза'}
-                  {!!times[1] && <small>Затем {minutes(times[1])}</small>}
-                </div>
-              </button>
-            ))
-          ) : (
-            <p className="subtle leading-relaxed mt-2">Здесь пока не останавливается ваш транспорт.</p>
-          )}
+        <div className="stop-service-block">
+          {byMode.map(group => <div className="stop-mode" key={group.type}><h3>{group.type === 'bus' ? 'Автобусы' : group.type === 'tram' ? 'Трамваи' : group.type === 'marshrutka' ? 'Маршрутки' : group.type === 'trolleybus' ? 'Троллейбусы' : 'Электробусы'}</h3><div className="stop-route-chips">{group.routes.map(({ route: r }) => <button key={r.data.id} onClick={() => onRoute(r)} aria-label={`Маршрут ${r.data.number}`}><RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} /></button>)}</div></div>)}
+          <h3 className="stop-arrivals-heading">Прогноз прибытия</h3>
+          {groups.length ? groups.map(group => <div className="stop-arrival-group" key={group.route.data.id}>{arrivalRow(group.arrivals[0])}{group.arrivals.length > 1 && <details className="more-arrivals"><summary>Ещё {group.arrivals.length - 1} {group.arrivals.length === 2 ? 'рейс' : 'рейса'}</summary>{group.arrivals.slice(1).map(arrivalRow)}</details>}</div>) : <p className="subtle leading-relaxed mt-2">Здесь пока не останавливается ваш транспорт.</p>}
         </div>
       </div>
       <div className="panel-footer">
@@ -451,9 +446,10 @@ export function RoutePanel({
         )}
         <h3 className="mt-5 mb-2 flex items-center gap-2">
           Остановки<span className="small-count">{stops.length}</span>
-          {r.compiledItineraries && !vehicle && <select aria-label="Выберите рейс" value={Math.min(itineraryIndex, r.compiledItineraries.length - 1)} onChange={e => setItineraryIndex(Number(e.target.value))}>{r.compiledItineraries.map((item, i) => <option key={item.definition.id} value={i}>{itineraryLabel(data.itineraries!, item.definition)}</option>)}</select>}
+
           {!r.compiledItineraries && r.backward && !vehicle && <button className="link-button" onClick={() => setShowReturn((v) => !v)}>{showReturn ? 'Обратно' : 'Туда'} · переключить</button>}
         </h3>
+        {r.compiledItineraries && !vehicle && <label className="route-variant">Другие варианты маршрута<select aria-label="Выберите рейс" value={Math.min(itineraryIndex, r.compiledItineraries.length - 1)} onChange={e => setItineraryIndex(Number(e.target.value))}>{r.compiledItineraries.map((item, i) => <option key={item.definition.id} value={i}>{itineraryLabel(data.itineraries!, item.definition)} · {getStop(item.trip.geometry.stopIds[0]).name} → {getStop(item.trip.geometry.stopIds.at(-1)!).name}</option>)}</select></label>}
         <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>
           {stops.map((id, i) => {
             const passed = vehicle && i < vehicle.segment

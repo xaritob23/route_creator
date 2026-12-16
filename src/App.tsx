@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelLeftOpen, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Moon, Sun, PanelLeftOpen, X } from 'lucide-react'
 import { getStop, info, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
 import { useCamera } from './map/useCamera'
 import { changeStops, changeReturnStops, computeGeometry, distance, nearestStop, returnDraft } from './utils/routingEngine'
@@ -32,6 +32,7 @@ import { isPlaceholderNumber } from './utils/numberGenerator'
 import { useStableActions, useSettledValue } from './utils/useStableActions'
 import { warmUpRouting } from './utils/routingPreview'
 import { CityManager } from './components/CityManager'
+import { loadTheme, saveTheme } from './utils/theme'
 import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
 import {
   loadCustomStops,
@@ -100,6 +101,7 @@ export function App() {
   const [speed, setSpeed] = useState(1)
   const [paused, setPaused] = useState(false)
   const [help, setHelp] = useState(false)
+  const [darkTheme, setDarkTheme] = useState(() => loadTheme() === 'dark')
   const [lowPower, setLowPower] = useState(() => localStorage.getItem('transit-low-power') === '1')
   const [locating, setLocating] = useState(false)
   const [location, setLocation] = useState<Point>()
@@ -772,9 +774,10 @@ export function App() {
     [platformRequest, customStops]
   )
   return (
-    <main className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
+    <main data-theme={darkTheme ? 'dark' : 'light'} className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
       <div className="panel-anchor">
         <aside className="panel" ref={panel} aria-label="Панель транспорта" inert={collapsed}>
+          <div className="theme-bar"><button type="button" className="theme-toggle" aria-label={darkTheme ? 'Включить светлую тему' : 'Включить тёмную тему'} onClick={() => setDarkTheme(current => { const next = !current; saveTheme(next ? 'dark' : 'light'); return next })}>{darkTheme ? <Sun size={15}/> : <Moon size={15}/>} {darkTheme ? 'Светлая тема' : 'Тёмная тема'}</button></div>
           {!draft && !route && !stop && !stopForm && (
             <div className="data-settings"><CityManager /><details>
               <summary>Данные и производительность</summary>
