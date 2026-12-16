@@ -7,8 +7,6 @@ import { vehiclesAt } from '../utils/simulation'
 import { prepare } from '../map/paintMap'
 import { drawDirectionPointer } from '../map/vehicleMarker'
 
-const body = new Path2D('M0-12A12 12 0 1 1 0 12A12 12 0 1 1 0-12Z')
-
 function makeIcon(type: TransportType, color: string) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 44
@@ -178,8 +176,6 @@ export const VehicleLayer = memo(function VehicleLayer({
             ctx.strokeStyle = 'white'
             ctx.lineWidth = 2.3
             drawDirectionPointer(ctx as CanvasRenderingContext2D, vehicle.angle)
-            ctx.fill(body)
-            ctx.stroke(body)
             ctx.drawImage(icon, -13, -13, 26, 26)
             if (numbers) ctx.drawImage(label, -label.width / 2 - 5, -12, label.width / 2, label.height / 2)
             ctx.restore()
