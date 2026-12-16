@@ -9,8 +9,8 @@ import { MapLabels } from './MapLabels'
 import { requestRoutePreview, type RoutePreview } from '../utils/routingPreview'
 import { routeAppearance } from '../utils/routeAppearance'
 import type { SimulationClock } from '../utils/simulationClock'
-import { vehiclesAt } from '../utils/simulation'
-import type { Platform } from '../utils/platforms'
+import { stopArrivals, vehiclesAt } from '../utils/simulation'
+import { platformSummary, platformsAt, type Platform } from '../utils/platforms'
 import { anchoredZoom } from '../map/useCamera'
 import {
   TRANSPORT_META,
@@ -48,9 +48,10 @@ interface Props {
   geometry?: Geometry
   readOnlyPreview?: boolean
   lowPower?: boolean
+  onMapReady?: () => void
   stopPlacement?: { tram: boolean; snapped?: ViaPoint; clicked?: Point; onPlace?: (point: Point) => void }
   onMove: (p: Camera) => void
-  onStop: (id: string) => void
+  onStop: (id: string, platform?: number) => void
   onVehicle: (id: string) => void
   onSelectRoute: (r: TransitRoute) => void
   onEditLegs: (legs: ViaPoint[][]) => void
@@ -77,38 +78,28 @@ const StopMarkers = memo(function StopMarkers({
   tram?: boolean
   color?: string
   textColor?: string
-  onStop: (id: string) => void
+  onStop: (id: string, platform?: number) => void
   hidden: Set<string>
 }) {
   return (
     <>
-      {markers.map(({ stop, order }) => {
-        if (hidden.has(stop.id)) return null
-        const { x, y } = toScreen(base, highlighted.get(stop.id) || stop)
+      {markers.flatMap(({ stop, order }) => {
+        if (hidden.has(stop.id)) return []
+        const options = base.zoom >= 1.15 ? platformsAt(stop.id).filter(p => p.stopId === stop.id) : []
+        const items = options.length ? options.map(p => ({ point: p as Point, node: p.node, label: p.label })) : [{ point: highlighted.get(stop.id) || stop, node: undefined, label: undefined }]
         const incompatible = tram !== undefined && tram !== stop.hasTram
         const custom = isCustomStop(stop)
-        const kind = custom ? 'Своя остановка' : 'Остановка'
-        return (
-          <button
-            key={stop.id}
-            data-stop={stop.id}
-            data-mode={stop.hasTram ? 'tram' : 'bus'}
-            data-custom={custom || undefined}
-            className={`map-stop ${stop.hasTram ? 'tram' : ''} ${order ? 'ordered' : ''} ${stop.id === selected ? 'selected' : ''} ${custom ? 'own-stop' : ''}`}
-            aria-label={`${kind} ${stop.name}${stop.hasTram ? ', трамвай' : ''}`}
-            onClick={(e) => {
-              if (!e.detail) onStop(stop.id)
-            }}
-            style={{
-              left: x,
-              top: y,
-              backgroundColor: incompatible ? '#81838c' : order ? color : undefined,
-              color: order && !incompatible ? textColor : undefined,
-            }}
-          >
+        return items.map(item => {
+          const { x, y } = toScreen(base, item.point)
+          return <button key={`${stop.id}:${item.node ?? 'group'}`} data-stop={stop.id} data-stop-platform={item.node}
+            data-mode={stop.hasTram ? 'tram' : 'bus'} data-custom={custom || undefined}
+            className={`map-stop ${stop.hasTram ? 'tram' : ''} ${order ? 'ordered' : ''} ${stop.id === selected ? 'selected' : ''} ${custom ? 'own-stop' : ''} ${item.node !== undefined ? 'individual-platform' : ''}`}
+            aria-label={`${custom ? 'Своя остановка' : 'Остановка'} ${stop.name}${item.label ? `, платформа ${item.label}` : ''}${stop.hasTram ? ', трамвай' : ''}`}
+            onClick={e => { if (!e.detail) onStop(stop.id, item.node) }}
+            style={{ left:x, top:y, backgroundColor: incompatible ? '#81838c' : order ? color : undefined, color: order && !incompatible ? textColor : undefined }}>
             {order || <TransportGlyph type={stop.hasTram ? 'tram' : 'bus'} size={15} />}
           </button>
-        )
+        })
       })}
     </>
   )
@@ -122,6 +113,7 @@ type Gesture = {
   change?: ViaChange
   vehicle?: string
   stop?: string
+  platform?: number
   span?: number
 }
 type Tip = { at: Point; label: string; ghost?: Point }
@@ -131,6 +123,7 @@ function targetInfo(el: EventTarget) {
   const via = target?.via?.split(':').map(Number)
   return {
     stop: target?.stop,
+    platform: target?.stopPlatform === undefined ? undefined : Number(target.stopPlatform),
     vehicle: target?.vehicle,
     change: via ? { leg: via[0], index: via[1], existing: true } : undefined,
   }
@@ -157,8 +150,8 @@ export function TransitMap(props: Props) {
   const placing = !!stopPlacement?.onPlace
   const onStopRef = useRef(props.onStop)
   onStopRef.current = props.onStop
-  const pickStop = useCallback((id: string) => onStopRef.current(id), [])
-  const { base, canvas, transform } = useMapBuffer(v, layers.rails, stopPlacement?.tram ?? !!tram, lowPower)
+  const pickStop = useCallback((id: string, platform?: number) => onStopRef.current(id, platform), [])
+  const { base, canvas, transform } = useMapBuffer(v, layers.rails, stopPlacement?.tram ?? !!tram, lowPower, props.onMapReady)
   const resolveVehicle = (id?: string) =>
     id ? routes.flatMap((r) => vehiclesAt(r, clock.now())).find((c) => c.id === id) : undefined
   const [tip, setTip] = useState<Tip | null>(null)
@@ -311,7 +304,10 @@ export function TransitMap(props: Props) {
     const { stop, change, vehicle } = info
     if (stop) {
       const s = getStop(stop)
-      return setTip({ at: p, label: s.name })
+      const platform = info.platform
+      const services = stopArrivals(stop, routes, [], platform)
+      const numbers = [...new Set(services.map(item => item.route.data.number))].slice(0, 8)
+      return setTip({ at: p, label: `${s.name}${platform != null ? ` · ${platformSummary(stop, platform)}` : ''}${numbers.length ? ` · ${numbers.join('  ')}` : ''}` })
     }
     if (change) return setTip({ at: p, label: 'Перетащите точку или нажмите для удаления' })
     if (vehicle) {
@@ -389,7 +385,7 @@ export function TransitMap(props: Props) {
     }
     if (g.moved) return
     if (g.vehicle) return props.onVehicle(g.vehicle)
-    if (g.stop) return props.onStop(g.stop)
+    if (g.stop) return props.onStop(g.stop, g.platform)
     if (draft) return props.onBlank()
     const p = toMap(v, g.start)
     const clicked = routes.find(

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelLeftOpen, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Moon, Sun, PanelLeftOpen, X } from 'lucide-react'
 import { getStop, info, project, setCustomStops, TRANSIT_STOPS } from './data/cityMapData'
 import { useCamera } from './map/useCamera'
 import { changeStops, changeReturnStops, computeGeometry, distance, nearestStop, returnDraft } from './utils/routingEngine'
@@ -32,6 +32,8 @@ import { isPlaceholderNumber } from './utils/numberGenerator'
 import { useStableActions, useSettledValue } from './utils/useStableActions'
 import { warmUpRouting } from './utils/routingPreview'
 import { CityManager } from './components/CityManager'
+import { loadTheme, saveTheme } from './utils/theme'
+import { selectPlatformOrOpenPicker } from './utils/platformSelection'
 import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
 import {
   loadCustomStops,
@@ -51,6 +53,7 @@ interface Selection {
   routeId?: string
   vehicleId?: string
   stopId?: string
+  stopPlatform?: number
 }
 interface Toast {
   text: string
@@ -100,6 +103,7 @@ export function App() {
   const [speed, setSpeed] = useState(1)
   const [paused, setPaused] = useState(false)
   const [help, setHelp] = useState(false)
+  const [darkTheme, setDarkTheme] = useState(() => loadTheme() === 'dark')
   const [lowPower, setLowPower] = useState(() => localStorage.getItem('transit-low-power') === '1')
   const [locating, setLocating] = useState(false)
   const [location, setLocation] = useState<Point>()
@@ -309,23 +313,25 @@ export function App() {
     if (!lowPower) camera.fit(r.forward.geometry.points, true)
   }
 
-  function chooseStop(id: string, fromSearch = false) {
+  function chooseStop(id: string, fromSearch = false, platform?: number) {
     const s = getStop(id)
     if (!s || stopForm) return
     if (!draft) {
       setFollowing(false)
-      setSelection({ stopId: id })
+      setSelection({ stopId: id, stopPlatform: platform })
       setCollapsed(false)
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
     if (selectedItinerary) {
-      if (selectedItinerary.stopIds.includes(id)) {
-        setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
-        setPlatformPreview(undefined)
-        if (lowPower) camera.focus(s, camera.view.zoom)
-        else camera.fit(platformsAt(id).slice(0, 12), true)
-      } else appendItineraryStop(id, fromSearch)
+      selectPlatformOrOpenPicker(platform,
+        node => { appendItineraryStop(id, fromSearch, '', node) },
+        () => {
+          setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
+          setPlatformPreview(undefined)
+          if (lowPower) camera.focus(s, camera.view.zoom)
+          else camera.fit(platformsAt(id).slice(0, 12), true)
+        })
     }
     else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)
@@ -723,7 +729,7 @@ export function App() {
       if (route) remove(route)
     },
     toggleFollow: () => setFollowing((f) => !f),
-    searchStop: (id: string) => chooseStop(id, true),
+    searchStop: (id: string, platform?: number) => chooseStop(id, true, platform),
     focusStop: (index: number) => {
       if (draft)
         camera.focus(platformPosition(draft.stopIds[index], draft.platforms?.[index] ?? geometry?.platforms[index]))
@@ -772,9 +778,10 @@ export function App() {
     [platformRequest, customStops]
   )
   return (
-    <main className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
+    <main data-theme={darkTheme ? 'dark' : 'light'} className={`app ${collapsed ? 'collapsed' : ''} ${mode}`}>
       <div className="panel-anchor">
         <aside className="panel" ref={panel} aria-label="Панель транспорта" inert={collapsed}>
+          <div className="theme-bar"><button type="button" className="theme-toggle" aria-label={darkTheme ? 'Включить светлую тему' : 'Включить тёмную тему'} onClick={() => setDarkTheme(current => { const next = !current; saveTheme(next ? 'dark' : 'light'); return next })}>{darkTheme ? <Sun size={15}/> : <Moon size={15}/>} {darkTheme ? 'Светлая тема' : 'Тёмная тема'}</button></div>
           {!draft && !route && !stop && !stopForm && (
             <div className="data-settings"><CityManager /><details>
               <summary>Данные и производительность</summary>
@@ -839,6 +846,8 @@ export function App() {
           ) : stop ? (
             <StopPanel
               stop={stop}
+              platform={selection.stopPlatform}
+              onPlatformSelect={(node) => setSelection(current => ({ ...current, stopPlatform: node }))}
               routes={routes}
               vehicles={vehicles}
               onRoute={actions.showRoute}
@@ -925,6 +934,7 @@ export function App() {
         createStopDisabled={routingBusy}
       />
       <TransitMap
+        onMapReady={() => document.getElementById('loading-screen')?.remove()}
         view={camera.view}
         layers={layers}
         routes={routes}
@@ -958,7 +968,7 @@ export function App() {
         }}
         onSelectRoute={showRoute}
         onVehicle={(id) => chooseVehicle(routes.flatMap((r) => vehiclesAt(r, clock.now())).find((v) => v.id === id))}
-        onStop={chooseStop}
+        onStop={(id, platform) => chooseStop(id, false, platform)}
         message={message}
         onBlank={() => {
           if (!editor && (route || stop)) back()

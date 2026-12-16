@@ -400,7 +400,7 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
     { ...base, id:'p2f', pairId:'two', pairDirection:'forward', stopIds:[a,c] },
     { ...base, id:'p2b', pairId:'two', pairDirection:'backward', stopIds:[c,a], enabled:false },
   ]
-  const route = makeRoute({ ...bus, stopIds:[], itineraries }, 0)
+  const route = makeRoute({ ...bus, number:'Т1', operator:'МТД', stopIds:[], itineraries }, 0)
   assert.ok(route)
   assert.equal(routeStopCount(route), 3)
   const arrivals = stopArrivals(a, [route], [])
@@ -409,6 +409,8 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
   const html = renderToStaticMarkup(React.createElement(StopPanel, {stop:db.getStop(a), routes:[route], vehicles:[], onBack(){}, onRoute(){}, onCreate(){}}))
   assert.match(html, /Пара 2 · Туда/)
   assert.match(html, /Нет прогноза/)
+  assert.match(html, /МТД/)
+  assert.match(html, /Ещё 2 рейса/)
 })
 
 test('single-direction pair returns instantly but a normal pair continues from its terminal', async () => {
@@ -439,4 +441,21 @@ test('disabled direction is preserved but not compiled or required to have stops
   assert.equal(route.data.itineraries[1].enabled, false)
   assert.equal(validItineraries(bus, trips.map(t => ({...t, enabled:false}))), false)
   assert.equal(validItineraries(bus, trips.map(t => ({...t, enabled:true}))), false)
+})
+
+test('arrivals at a chosen platform exclude trips using a different platform', () => {
+  const stop = db.getStop('s27717692'), [one, two] = stop.nodes
+  const base = { description:'', start:'00:00', end:'00:00', direction:'oneway', stopIds:[stop.id, stop.id], legs:[[]] }
+  const first = { ...base, id:'one', platforms:[one,two] }, second = { ...base, id:'two', platforms:[two,one] }
+  const route = makeRoute({ ...bus, itineraries:[first,second] }, 0)
+  assert.ok(route)
+  // A later stop in the same itinerary can use a different platform. Select
+  // by a route with only one matching visit to test distinct services.
+  const firstOnly = { ...first, stopIds:[stop.id, bus.stopIds[0]], platforms:[one,null] }
+  const secondOnly = { ...second, stopIds:[stop.id, bus.stopIds[0]], platforms:[two,null] }
+  const services = makeRoute({ ...bus, itineraries:[firstOnly,secondOnly] }, 0)
+  assert.ok(services)
+  assert.deepEqual(stopArrivals(stop.id, [services], [], one).map(a => a.itineraryId), ['one'])
+  assert.deepEqual(stopArrivals(stop.id, [services], [], two).map(a => a.itineraryId), ['two'])
+  assert.equal(stopArrivals(stop.id, [services], []).length, 2)
 })

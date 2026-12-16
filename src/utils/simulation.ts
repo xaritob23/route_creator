@@ -170,7 +170,7 @@ export function vehiclesAt(route: TransitRoute, now: number): Vehicle[] {
   })
 }
 
-export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehicle[]) {
+export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehicle[], platform?: number) {
   const results: { route: TransitRoute; to: string; times: number[]; itineraryId?: string }[] = []
   for (const route of routes) {
     const fleet = vehicles.filter((v) => v.route === route)
@@ -182,7 +182,7 @@ export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehic
       const times: number[] = []
       let servesStop = false
       for (let i = 0; i < geometry.stopIds.length; i++) {
-        if (geometry.stopIds[i] !== id || (i === geometry.stopIds.length - 1 && (definition?.direction ?? route.data.direction) === 'loop')) continue
+        if (geometry.stopIds[i] !== id || (platform != null && geometry.platforms[i] !== platform) || (i === geometry.stopIds.length - 1 && (definition?.direction ?? route.data.direction) === 'loop')) continue
         servesStop = true
         const targetTime = arrivals[i] + (trip === route.forward ? 0 : route.forward.duration)
         for (const v of fleet) {

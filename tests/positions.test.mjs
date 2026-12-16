@@ -128,3 +128,15 @@ test('a direction can be disabled without discarding its settings', async () => 
   assert.equal(changed.itineraries[0].enabled, undefined)
   await act(async () => root.unmount())
 })
+
+test('platform picker starts with the platform clicked on the map', async () => {
+  const { PlatformPicker } = await server.ssrLoadModule('/src/components/PlatformPicker.tsx')
+  const id = 's27717692', node = db.getStop(id).nodes[0]
+  const draft = { type:'bus', number:'1', customName:'', stopIds:[], direction:'oneway', vehicleCount:1, legs:[] }
+  let chosen, root
+  await act(async () => { root = create(React.createElement(PlatformPicker, { request:{stopId:id, append:true, initialPlatform:node}, draft, onPreview(){}, onApply:(...args) => {chosen=args}, onCancel(){} })) })
+  const button = root.root.findAllByType('button').find(b => b.children.some(c => typeof c === 'string' && c === 'Добавить остановку'))
+  await act(async () => button.props.onClick())
+  assert.deepEqual(chosen.slice(0, 2), [id, node])
+  await act(async () => root.unmount())
+})

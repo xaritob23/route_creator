@@ -289,6 +289,7 @@ export function RouteBuilderPanel({
             Машин на линии (1–{MAX_VEHICLES})
             <VehicleCountInput count={vehicleCount} onChange={(count) => onUpdate({ vehicleCount: count })} />
           </label>
+          <label className="route-wide category-color-toggle"><input type="checkbox" checked={!draft.hideCategoryColor} onChange={e => onUpdate({ hideCategoryColor: !e.target.checked })} /> Цвета «Магистрали»</label>
           <label className="route-wide">Предприятие<input maxLength={120} value={draft.operator ?? ''} placeholder="Например, автобусный парк" onChange={(e) => onUpdate({ operator: e.target.value })} /></label>
           <label className="route-wide">Описание маршрута<textarea maxLength={1000} value={draft.description ?? ''} placeholder="Дополнительная информация" onChange={(e) => onUpdate({ description: e.target.value })} /></label>
         </div>

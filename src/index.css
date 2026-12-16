@@ -536,3 +536,74 @@
 .schedule-compact-row { display: grid; grid-template-columns: minmax(90px, 1fr) auto auto auto; align-items: center; gap: 4px; padding: 7px 0; border-top: 1px solid #f0f1f3; font-size: 12px; }
 .schedule-compact-row small { display: block; overflow: hidden; text-overflow: ellipsis; color: #7b828c; white-space: nowrap; }
 .schedule-compact-row input { width: 80px; min-width: 0; border: 1px solid #e2e6eb; border-radius: 6px; padding: 4px; font-size: 12px; }
+
+/* Compact stop and route cards, inspired by transit timetable panels. */
+.theme-bar { display: flex; justify-content: flex-end; padding: 8px var(--pad) 0; flex-shrink: 0; }
+.theme-toggle { display: inline-flex; align-items: center; gap: 6px; border-radius: 9px; padding: 5px 8px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.theme-toggle:hover { background: var(--light); color: var(--ink); }
+.stop-service-block { border-top: 1px solid #e8eaf0; padding: 18px 0 8px; }
+.stop-mode { margin-bottom: 18px; }
+.stop-mode h3, .stop-arrivals-heading { font-size: 14px; margin: 0 0 10px; }
+.stop-route-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.stop-route-chips .route-badge { padding: 5px 7px; border-radius: 5px; font-size: 13px; }
+.stop-route-chips .route-badge svg, .stop-route-chips .route-badge img { display: none; }
+.stop-arrivals-heading { margin-top: 22px; }
+.stop-arrival-group { border-bottom: 1px solid #e9ebef; padding: 4px 0 8px; }
+.stop-arrival-row { display: flex; gap: 12px; width: 100%; align-items: flex-start; padding: 10px 0; text-align: left; border-radius: 8px; }
+.stop-arrival-row:hover { background: var(--light); }
+.arrival-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; flex-shrink: 0; }
+.arrival-details { flex: 1; min-width: 0; }
+.arrival-details strong { display: block; font-size: 14px; line-height: 1.35; }
+.arrival-operator { color: var(--muted); font-weight: 500; }
+.arrival-details small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.stop-arrival-row .arrival-time { color: var(--ink); padding-top: 2px; }
+.stop-arrival-row .arrival-time small { display: block; color: var(--muted); margin-top: 4px; font-size: 11px; }
+.more-arrivals { padding-left: 44px; }
+.more-arrivals summary { font-size: 12px; color: var(--muted); cursor: pointer; padding: 3px 0 5px; }
+.more-arrivals .stop-arrival-row { padding-left: 0; }
+.route-variant { display: grid; color: #2876db; font-weight: 600; font-size: 12px; gap: 6px; margin: 8px 0 15px; }
+.route-variant select { width: 100%; border: 1px solid #e2e6eb; border-radius: 9px; padding: 9px; color: var(--ink); background: var(--light); }
+.itinerary-row { border-radius: 0; border-bottom: 1px solid #e9ebef; min-height: 52px; }
+.itinerary-row::before { width: 2px; }
+.itinerary-row::after { width: 10px; height: 10px; left: 5px; background: var(--line); }
+
+/* The basemap remains geographically legible; the surrounding UI changes theme. */
+.app[data-theme="dark"] { --ink: #f1f2f5; --muted: #a2a8b4; --light: #2d3139; --yellow: #3a7cf7; color: var(--ink); color-scheme: dark; }
+.app[data-theme="dark"] .panel, .app[data-theme="dark"] .panel-anchor .fold-button { background: #1c1f23; color: var(--ink); }
+.app[data-theme="dark"] .map-control, .app[data-theme="dark"] .layers-menu, .app[data-theme="dark"] .routing-progress { background: #272b32; color: var(--ink); }
+.app[data-theme="dark"] .map-control button:hover, .app[data-theme="dark"] .fold-button:hover { background: #383e48; color: white; }
+.app[data-theme="dark"] .search-field, .app[data-theme="dark"] .route-fields input, .app[data-theme="dark"] .route-fields textarea, .app[data-theme="dark"] .trip-description-field input, .app[data-theme="dark"] .select-field, .app[data-theme="dark"] .stop-editor-name input, .app[data-theme="dark"] .compact-row input:not([type=checkbox]), .app[data-theme="dark"] .compact-row select, .app[data-theme="dark"] .compact-trips, .app[data-theme="dark"] .platform-tabs { background: #30343c; color: var(--ink); border-color: #484f5b; }
+.app[data-theme="dark"] .search-field:focus-within, .app[data-theme="dark"] .route-fields input:focus, .app[data-theme="dark"] .select-field:focus-within, .app[data-theme="dark"] .stop-editor-name input:focus { background: #353b45; box-shadow: inset 0 0 0 2px #3a7cf7; }
+.app[data-theme="dark"] .search-field kbd, .app[data-theme="dark"] .compact-panel, .app[data-theme="dark"] .new-route-stop, .app[data-theme="dark"] .follow-button, .app[data-theme="dark"] .compact-trips input { background: #30343c !important; color: var(--ink); border-color: #454c57; }
+.app[data-theme="dark"] .primary-button { color: white; background: #397cf6; }
+.app[data-theme="dark"] .primary-button:enabled:hover { background: #5790fc; }
+.app[data-theme="dark"] .primary-button:disabled { color: #858b96; background: #30343c; }
+.app[data-theme="dark"] .secondary-button, .app[data-theme="dark"] .fleet-list button, .app[data-theme="dark"] .vehicle-status { background: #30343c; color: var(--ink); }
+.app[data-theme="dark"] .list-row:hover, .app[data-theme="dark"] .itinerary-row:hover, .app[data-theme="dark"] .type-option:hover, .app[data-theme="dark"] .icon-button:hover, .app[data-theme="dark"] .stop-editor-type:hover { background: #30343c; color: var(--ink); }
+.app[data-theme="dark"] .itinerary-row, .app[data-theme="dark"] .stop-service-block, .app[data-theme="dark"] .stop-arrival-group, .app[data-theme="dark"] .divided, .app[data-theme="dark"] .catalog-actions.with-routes, .app[data-theme="dark"] .category-option, .app[data-theme="dark"] .platform-option { border-color: #373b43; }
+.app[data-theme="dark"] .stop-editor-type, .app[data-theme="dark"] .stop-editor-name, .app[data-theme="dark"] .stop-place-status, .app[data-theme="dark"] .number-formula strong { color: var(--ink); border-color: #444a54; }
+.app[data-theme="dark"] .platform-tabs button[aria-selected=true], .app[data-theme="dark"] .direction-preview button[aria-pressed="true"] { background: #536074; color: white; }
+.app[data-theme="dark"] .generator-result { background: #273d32; color: #def6e8; }
+.app[data-theme="dark"] .generator-result p { color: #b5d4c0; }
+.app[data-theme="dark"] .generator-result.conflict { background: #4a292a; }
+.app[data-theme="dark"] .help-link:hover, .app[data-theme="dark"] .back-button:hover, .app[data-theme="dark"] .link-button:hover { color: white; }
+.app[data-theme="dark"] .route-variant select { border-color: #454c57; }
+.app[data-theme="dark"] .route-badge.suburban-badge { color: #20242b !important; }
+.app[data-theme="dark"] .map-caption { color: #54555a; }
+.app[data-theme="dark"] .help-dialog { background: #1c1f23; color: var(--ink); }
+.app[data-theme="dark"] .data-settings { border-color: #373b43; }
+.app[data-theme="dark"] .direction-preview button { color: var(--ink); border-color: #555c67; }
+.app[data-theme="dark"] .fleet-list button.active, .app[data-theme="dark"] .follow-button.active { background: #397cf6 !important; color: white; }
+.app[data-theme="dark"] .city-picker { color: var(--muted); }
+.app[data-theme="dark"] .type-option[aria-pressed=true] { color: var(--ink); }
+/* Darken the basemap only; route colors and markers remain true to their legend. */
+.app[data-theme="dark"] .map-buffer > canvas:first-child { filter: invert(.87) hue-rotate(175deg) saturate(.65) brightness(.79) contrast(.95); }
+.app[data-theme="dark"] .map-buffer > canvas:nth-child(2) { filter: invert(.88) hue-rotate(180deg); }
+.map-stop.individual-platform { border-radius: 7px; width: 22px; height: 22px; }
+.itinerary-row.past { opacity: 1; color: var(--muted); }
+.itinerary-row.past::before, .itinerary-row.past::after { background: #a8adb3; border-color: #a8adb3; }
+.itinerary-row.current { background: var(--light); font-weight: 650; }
+/* Keep the category color toggle compact instead of inheriting text-field sizing. */
+.route-fields label.category-color-toggle { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
+.route-fields .category-color-toggle input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border-radius: 3px; accent-color: #397cf6; }
+.app[data-theme="dark"] .type-option[aria-pressed=true] { background: color-mix(in srgb, var(--type) 24%, #1c1f23); color: #fff; }

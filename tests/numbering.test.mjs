@@ -98,3 +98,11 @@ test('night and aeroexpress ignore other categories', () => {
   assert.equal(generateNumber('night', 1, [{ id: 'a', number: '42', category: 'local' }], undefined, () => 41.2 / 99).status, 'success')
   assert.equal(generateNumber('aeroexpress', 1, [{ id: 'a', number: '1195', category: 'suburban' }], undefined, () => 0.5).status, 'success')
 })
+
+test('category colors can be hidden and restored without losing configuration', () => {
+  const route = { type:'bus', category:'magistral', routeColor:'#e8414d' }
+  assert.equal(routeAppearance(route).color, '#e8414d')
+  const hidden = { ...route, hideCategoryColor:true }
+  assert.notEqual(routeAppearance(hidden).color, route.routeColor)
+  assert.equal(routeAppearance({ ...hidden, hideCategoryColor:false }).color, route.routeColor)
+})

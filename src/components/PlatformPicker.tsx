@@ -6,7 +6,7 @@ import { formatDistance } from '../utils/simulation'
 import { distance } from '../utils/routingEngine'
 import type { RouteDraft } from '../types/transit'
 
-export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean; itineraryId?: string; append?: boolean }
+export type PlatformRequest = { stopId: string; index?: number; returnOnly?: boolean; itineraryId?: string; append?: boolean; initialPlatform?: number }
 
 export function PlatformPicker({
   request,
@@ -27,7 +27,7 @@ export function PlatformPicker({
   const origin = getStop(request.stopId)
   const options = useMemo(() => platformsAt(request.stopId), [request.stopId])
   const [stopId, setStopId] = useState(request.stopId)
-  const [forward, setForward] = useState<number | null>(index == null ? null : request.returnOnly ? (draft.returnStopPlatforms?.[index] ?? null) : (draft.platforms?.[index] ?? null))
+  const [forward, setForward] = useState<number | null>(index == null ? (request.initialPlatform ?? null) : request.returnOnly ? (draft.returnStopPlatforms?.[index] ?? null) : (draft.platforms?.[index] ?? null))
   const [backward, setBackward] = useState<number | null>(() => {
     if (index == null) return null
     const returnIds = draft.returnStopIds ?? [...draft.stopIds].reverse()
