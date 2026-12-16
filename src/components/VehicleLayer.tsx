@@ -6,7 +6,7 @@ import type { SimulationClock } from '../utils/simulationClock'
 import { vehiclesAt } from '../utils/simulation'
 import { prepare } from '../map/paintMap'
 
-const body = new Path2D('M12-9L22 0L12 9A15 15 0 1 1 12-9Z')
+const body = new Path2D('M0-12A12 12 0 1 1 0 12A12 12 0 1 1 0-12Z')
 
 function makeIcon(type: TransportType, color: string) {
   const canvas = document.createElement('canvas')
@@ -118,15 +118,15 @@ export const VehicleLayer = memo(function VehicleLayer({
         label.width = Math.ceil(width + 4) * 2
         label.height = 48
         ctx.scale(2, 2)
-        ctx.fillStyle = meta.color
-        ctx.strokeStyle = 'white'
-        ctx.lineWidth = 2
+        ctx.fillStyle = '#20242b'
+        ctx.strokeStyle = '#20242b'
+        ctx.lineWidth = 1
         ctx.beginPath()
         ctx.roundRect(2, 2, width, 20, 6)
         ctx.fill()
         ctx.stroke()
         ctx.font = '700 12px "Inter Variable", sans-serif'
-        ctx.fillStyle = meta.textColor
+        ctx.fillStyle = meta.color
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillText(route.data.number, width / 2 + 2, 12)
@@ -173,15 +173,13 @@ export const VehicleLayer = memo(function VehicleLayer({
               ctx.arc(0, 0, 24, 0, Math.PI * 2)
               ctx.fill()
             }
-            ctx.rotate(vehicle.angle)
             ctx.fillStyle = meta.color
             ctx.strokeStyle = 'white'
             ctx.lineWidth = 2.3
             ctx.fill(body)
             ctx.stroke(body)
-            ctx.rotate(-vehicle.angle)
             ctx.drawImage(icon, -13, -13, 26, 26)
-            if (numbers) ctx.drawImage(label, 14, -28, label.width / 2, label.height / 2)
+            if (numbers) ctx.drawImage(label, -label.width / 2 - 5, -12, label.width / 2, label.height / 2)
             ctx.restore()
           }
         }

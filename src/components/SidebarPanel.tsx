@@ -34,7 +34,7 @@ import { itineraryLabel } from '../utils/routeItineraries'
 import { RouteBadge, TransportGlyph } from './TransportIcons'
 import { findStops, normalize, SearchField, StopResults } from './Search'
 import { routeAppearance, CATEGORIES } from '../utils/routeAppearance'
-import { platformSummary } from '../utils/platforms'
+import { platformSummary, platformsAt } from '../utils/platforms'
 
 interface CatalogProps {
   routes: TransitRoute[]
@@ -262,6 +262,8 @@ export function Catalog({
 
 interface StopProps {
   stop: TransitStop
+  platform?: number
+  onPlatformSelect?: (platform?: number) => void
   routes: TransitRoute[]
   vehicles: Vehicle[]
   onBack: () => void
@@ -271,8 +273,8 @@ interface StopProps {
   onDelete?: () => void
 }
 
-export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, onEdit, onDelete }: StopProps) {
-  const arrivals = stopArrivals(stop.id, routes, vehicles)
+export function StopPanel({ stop, platform, onPlatformSelect, routes, vehicles, onBack, onRoute, onCreate, onEdit, onDelete }: StopProps) {
+  const arrivals = stopArrivals(stop.id, routes, vehicles, platform)
   const custom = isCustomStop(stop) ? stop : undefined
   const groups = Array.from(new Set(arrivals.map(a => a.route))).map(route => ({ route, arrivals: arrivals.filter(a => a.route === route) }))
   const byMode = TRANSPORT_ORDER.map(type => ({ type, routes: groups.filter(g => g.route.data.type === type) })).filter(group => group.routes.length)
@@ -323,6 +325,7 @@ export function StopPanel({ stop, routes, vehicles, onBack, onRoute, onCreate, o
             )}
           </div>
         </div>
+        {platformsAt(stop.id).filter(p => p.stopId === stop.id).length > 1 && <label className="route-variant">Платформа<select aria-label="Платформа остановки" value={platform ?? ''} onChange={e => onPlatformSelect?.(e.target.value === '' ? undefined : Number(e.target.value))}><option value="">Все платформы</option>{platformsAt(stop.id).filter(p => p.stopId === stop.id).map(p => <option key={p.node} value={p.node}>{p.label} · {p.direction} · {p.street}</option>)}</select></label>}
         <div className="stop-service-block">
           {byMode.map(group => <div className="stop-mode" key={group.type}><h3>{group.type === 'bus' ? 'Автобусы' : group.type === 'tram' ? 'Трамваи' : group.type === 'marshrutka' ? 'Маршрутки' : group.type === 'trolleybus' ? 'Троллейбусы' : 'Электробусы'}</h3><div className="stop-route-chips">{group.routes.map(({ route: r }) => <button key={r.data.id} onClick={() => onRoute(r)} aria-label={`Маршрут ${r.data.number}`}><RouteBadge type={r.data.type} number={r.data.number} {...routeAppearance(r.data)} /></button>)}</div></div>)}
           <h3 className="stop-arrivals-heading">Прогноз прибытия</h3>
@@ -345,7 +348,7 @@ interface RouteProps {
   vehicle?: Vehicle
   following: boolean
   onBack: () => void
-  onStop: (id: string) => void
+  onStop: (id: string, platform?: number) => void
   onVehicle: (vehicle?: Vehicle) => void
   onToggleFollow: () => void
   onToggleVehicles: () => void
@@ -453,8 +456,9 @@ export function RoutePanel({
         <div className="itinerary" style={{ '--line': meta.color } as React.CSSProperties}>
           {stops.map((id, i) => {
             const passed = vehicle && i < vehicle.segment
+            const current = !!vehicle && i === vehicle.segment
             return (
-              <button className={`itinerary-row ${passed ? 'past' : ''}`} key={i} onClick={() => onStop(id)}>
+              <button className={`itinerary-row ${passed ? 'past' : ''} ${current ? 'current' : ''}`} key={i} onClick={() => onStop(id, trip.geometry.platforms[i])}>
                 <span>
                   {getStop(id).name}
                   <small className="itinerary-platform">{platformSummary(id, trip.geometry.platforms[i])}</small>

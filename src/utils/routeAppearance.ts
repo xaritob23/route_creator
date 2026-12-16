@@ -13,9 +13,9 @@ export const CATEGORIES: Record<RouteCategory, { label: string; prefix: string; 
 
 export const ROUTE_COLORS = ['#208a58', '#e8414d', '#275eaf', '#e38026', '#8e4cac', '#14a1a2', '#91602f', '#b4c227']
 
-export function routeAppearance(route: Pick<RouteDraft, 'type' | 'category' | 'routeColor'>) {
+export function routeAppearance(route: Pick<RouteDraft, 'type' | 'category' | 'routeColor' | 'hideCategoryColor'>) {
   const meta = TRANSPORT_META[route.type]
-  if (!route.category) return meta
+  if (!route.category || route.hideCategoryColor) return meta
   const category = CATEGORIES[route.category]
   const color = category.color || route.routeColor || ROUTE_COLORS[0]
   return { ...meta, color, textColor: route.category === 'night' || route.category === 'aeroexpress' ? 'white' : category.color || color === '#b4c227' ? '#20242b' : 'white' }

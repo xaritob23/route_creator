@@ -4,10 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
+    <style>#loading-screen{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:#1c1f23;color:#f5f6f9;font:500 15px system-ui,sans-serif}#loading-screen strong{font-size:21px}#loading-screen span{color:#abb2bf}.loading-symbol{display:grid;place-items:center;width:50px;height:50px;border-radius:15px;background:#397cf6;font-size:28px;font-weight:800}.loading-spinner{width:24px;height:24px;border:3px solid #596171;border-top-color:#78a7ff;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}</style>
     <title>Транспорт | Конструктор маршрутов Москвы</title>
     <link rel="icon" type="image/svg+xml" href="/src/assets/mark.svg?inline" />
   </head>
   <body class="overflow-hidden select-none text-[#1A1B1E] antialiased">
+    <div id="loading-screen" role="status" aria-live="polite"><div class="loading-symbol">Т</div><strong>Загружаем карту</strong><span>Подготавливаем дороги и остановки…</span><div class="loading-spinner"></div><noscript>Для работы приложения включите JavaScript.</noscript></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

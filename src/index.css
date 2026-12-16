@@ -596,3 +596,10 @@
 .app[data-theme="dark"] .fleet-list button.active, .app[data-theme="dark"] .follow-button.active { background: #397cf6 !important; color: white; }
 .app[data-theme="dark"] .city-picker { color: var(--muted); }
 .app[data-theme="dark"] .type-option[aria-pressed=true] { color: var(--ink); }
+/* Darken the basemap only; route colors and markers remain true to their legend. */
+.app[data-theme="dark"] .map-buffer > canvas:first-child { filter: invert(.87) hue-rotate(175deg) saturate(.65) brightness(.79) contrast(.95); }
+.app[data-theme="dark"] .map-buffer > canvas:nth-child(2) { filter: invert(.88) hue-rotate(180deg); }
+.map-stop.individual-platform { border-radius: 7px; width: 22px; height: 22px; }
+.itinerary-row.past { opacity: 1; color: var(--muted); }
+.itinerary-row.past::before, .itinerary-row.past::after { background: #a8adb3; border-color: #a8adb3; }
+.itinerary-row.current { background: var(--light); font-weight: 650; }

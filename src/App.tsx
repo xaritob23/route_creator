@@ -52,6 +52,7 @@ interface Selection {
   routeId?: string
   vehicleId?: string
   stopId?: string
+  stopPlatform?: number
 }
 interface Toast {
   text: string
@@ -311,23 +312,21 @@ export function App() {
     if (!lowPower) camera.fit(r.forward.geometry.points, true)
   }
 
-  function chooseStop(id: string, fromSearch = false) {
+  function chooseStop(id: string, fromSearch = false, platform?: number) {
     const s = getStop(id)
     if (!s || stopForm) return
     if (!draft) {
       setFollowing(false)
-      setSelection({ stopId: id })
+      setSelection({ stopId: id, stopPlatform: platform })
       setCollapsed(false)
       if (fromSearch || camera.mobile) camera.focus(s)
       return
     }
     if (selectedItinerary) {
-      if (selectedItinerary.stopIds.includes(id)) {
-        setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
-        setPlatformPreview(undefined)
-        if (lowPower) camera.focus(s, camera.view.zoom)
-        else camera.fit(platformsAt(id).slice(0, 12), true)
-      } else appendItineraryStop(id, fromSearch)
+      setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true, initialPlatform: platform })
+      setPlatformPreview(undefined)
+      if (lowPower) camera.focus(s, camera.view.zoom)
+      else camera.fit(platformsAt(id).slice(0, 12), true)
     }
     else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)
@@ -725,7 +724,7 @@ export function App() {
       if (route) remove(route)
     },
     toggleFollow: () => setFollowing((f) => !f),
-    searchStop: (id: string) => chooseStop(id, true),
+    searchStop: (id: string, platform?: number) => chooseStop(id, true, platform),
     focusStop: (index: number) => {
       if (draft)
         camera.focus(platformPosition(draft.stopIds[index], draft.platforms?.[index] ?? geometry?.platforms[index]))
@@ -842,6 +841,8 @@ export function App() {
           ) : stop ? (
             <StopPanel
               stop={stop}
+              platform={selection.stopPlatform}
+              onPlatformSelect={(node) => setSelection(current => ({ ...current, stopPlatform: node }))}
               routes={routes}
               vehicles={vehicles}
               onRoute={actions.showRoute}
@@ -928,6 +929,7 @@ export function App() {
         createStopDisabled={routingBusy}
       />
       <TransitMap
+        onMapReady={() => document.getElementById('loading-screen')?.remove()}
         view={camera.view}
         layers={layers}
         routes={routes}
@@ -961,7 +963,7 @@ export function App() {
         }}
         onSelectRoute={showRoute}
         onVehicle={(id) => chooseVehicle(routes.flatMap((r) => vehiclesAt(r, clock.now())).find((v) => v.id === id))}
-        onStop={chooseStop}
+        onStop={(id, platform) => chooseStop(id, false, platform)}
         message={message}
         onBlank={() => {
           if (!editor && (route || stop)) back()

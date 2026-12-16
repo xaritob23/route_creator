@@ -11,8 +11,10 @@ function buffered(v: View): View {
 
 type Request = { view: View; rails: boolean; tram: boolean; pixelRatio: number }
 
-export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower = false) {
+export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower = false, onPaint?: () => void) {
   const canvas = useRef<HTMLCanvasElement>(null)
+  const onPaintRef = useRef(onPaint)
+  onPaintRef.current = onPaint
   const [base, setBase] = useState(() => buffered(view))
   const ready = useRef(false),
     busy = useRef(false),
@@ -33,6 +35,7 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
     if (fallback.current) {
       fallback.current(canvas.current!, request.view, request.rails, request.tram, request.pixelRatio)
       setBase(request.view)
+      onPaintRef.current?.()
     } else {
       busy.current = true
       watchdog.current?.arm()
@@ -85,6 +88,7 @@ export function useMapBuffer(view: View, rails: boolean, tram: boolean, lowPower
               if (!context) throw new Error('Canvas unavailable')
               context.drawImage(data.bitmap, 0, 0)
               setBase(data.view)
+              onPaintRef.current?.()
             } catch {
               data.bitmap?.close()
               return useFallback()
