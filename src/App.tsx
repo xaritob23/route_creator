@@ -24,7 +24,7 @@ import { MemoRouteBuilderPanel as RouteBuilderPanel } from './components/RouteBu
 import { TransitMap } from './components/TransitMap'
 import { Help, MapControls } from './components/MapControls'
 import { newServiceSchedule } from './utils/scheduledService'
-import { itineraryDraft, itineraryGeometry, materializeItineraries } from './utils/routeItineraries'
+import { insertItineraryStop, itineraryDraft, itineraryGeometry, materializeItineraries } from './utils/routeItineraries'
 import { SimulationClock } from './utils/simulationClock'
 import { MemoPlatformPicker as PlatformPicker, type PlatformRequest } from './components/PlatformPicker'
 import { platformsAt, platformPosition, type Platform } from './utils/platforms'
@@ -98,6 +98,8 @@ export function App() {
   const [routingBusy, setRoutingBusy] = useState(false)
   const [previewReturn, setPreviewReturn] = useState(false)
   const [selectedItineraryId, setSelectedItineraryId] = useState<string>()
+  const [insertMode, setInsertMode] = useState(false)
+  const [insertGap, setInsertGap] = useState<{ itineraryId: string; index: number; left: string; right: string }>()
   const [collapsed, setCollapsed] = useState(false)
   const [layers, setLayers] = useState<Layers>({ stops: true, routes: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
@@ -157,6 +159,7 @@ export function App() {
     [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, draft?.returnLegs, customStops]
   )
   const selectedItinerary = draft?.itineraries?.find(t => t.id === selectedItineraryId) ?? draft?.itineraries?.[0]
+  const insertIndex = insertGap && selectedItinerary?.id === insertGap.itineraryId && selectedItinerary.stopIds[insertGap.index - 1] === insertGap.left && selectedItinerary.stopIds[insertGap.index] === insertGap.right ? insertGap.index : undefined
   const showingReturn = !!draft && !selectedItinerary && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
   const mapDraft = useMemo(() => draft && (selectedItinerary ? itineraryDraft(draft, selectedItinerary) : showingReturn ? returnDraft(draft) : draft), [draft, selectedItinerary, showingReturn, customStops])
   const mapGeometry = useMemo(() => selectedItinerary && draft ? itineraryGeometry(draft, selectedItinerary) : showingReturn ? returnGeometry : geometry, [selectedItinerary, mapDraft, showingReturn, returnGeometry, geometry, customStops])
@@ -291,6 +294,8 @@ export function App() {
 
   function create(from?: string) {
     setSelectedItineraryId(undefined)
+    setInsertMode(false)
+    setInsertGap(undefined)
     setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
@@ -305,6 +310,8 @@ export function App() {
 
   function edit(r: TransitRoute) {
     setSelectedItineraryId(undefined)
+    setInsertMode(false)
+    setInsertGap(undefined)
     setPreviewReturn(false)
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
@@ -324,6 +331,7 @@ export function App() {
       return
     }
     if (selectedItinerary) {
+      if (insertMode && insertIndex === undefined) return message('Сначала выберите промежуток между остановками в редакторе')
       selectPlatformOrOpenPicker(platform,
         node => { appendItineraryStop(id, fromSearch, '', node) },
         () => {
@@ -342,12 +350,16 @@ export function App() {
     const stop = getStop(id)
     if (!stop || stop.hasTram !== (draft.type === 'tram')) { message(`${errorPrefix}Выберите остановку для этого вида транспорта.`); return false }
     const base = itineraryDraft(draft, selectedItinerary)
-    const next = changeStops(base, [...selectedItinerary.stopIds, id])
-    next.platforms[next.stopIds.length - 1] = platform
+    if (insertMode && insertIndex === undefined) { message(`${errorPrefix}Сначала выберите промежуток между остановками в редакторе`); return false }
+    const next = insertMode
+      ? insertItineraryStop(draft, selectedItinerary, insertIndex!, id, platform)
+      : changeStops(base, [...selectedItinerary.stopIds, id])
+    if (!insertMode) next.platforms[next.stopIds.length - 1] = platform
     const candidate = { ...base, ...next }
     const result = computeGeometry(candidate)
     if (result.error) { message(errorPrefix + result.error); return false }
     update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
+    if (insertMode) setInsertGap(undefined)
     if (focus) camera.focus(stop, Math.max(0.35, camera.view.zoom))
     return true
   }
@@ -824,7 +836,11 @@ export function App() {
               returnGeometry={returnGeometry}
               previewReturn={showingReturn}
               selectedItineraryId={selectedItinerary?.id}
-              onSelectItinerary={setSelectedItineraryId}
+              onSelectItinerary={(id) => { setSelectedItineraryId(id); setInsertGap(undefined) }}
+              insertMode={insertMode}
+              insertIndex={insertIndex}
+              onInsertModeChange={(enabled) => { setInsertMode(enabled); setInsertGap(undefined) }}
+              onInsertIndexChange={(index) => { if (selectedItinerary && index > 0 && index < selectedItinerary.stopIds.length) setInsertGap({ itineraryId: selectedItinerary.id, index, left: selectedItinerary.stopIds[index - 1], right: selectedItinerary.stopIds[index] }) }}
               onItineraryFocus={(index) => { if (selectedItinerary) camera.focus(platformPosition(selectedItinerary.stopIds[index], selectedItinerary.platforms?.[index] ?? mapGeometry?.platforms[index])) }}
               onItineraryPlatforms={(index) => { if (!selectedItinerary) return; const id = selectedItinerary.stopIds[index]; setPlatformRequest({ stopId: id, index, itineraryId: selectedItinerary.id }); setPlatformPreview(undefined); if (lowPower) camera.focus(getStop(id), camera.view.zoom); else camera.fit(platformsAt(id).slice(0, 12), true) }}
               onPreviewDirection={actions.switchPreview}

@@ -607,3 +607,8 @@
 .route-fields label.category-color-toggle { display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; }
 .route-fields .category-color-toggle input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; padding: 0; border-radius: 3px; accent-color: #397cf6; }
 .app[data-theme="dark"] .type-option[aria-pressed=true] { background: color-mix(in srgb, var(--type) 24%, #1c1f23); color: #fff; }
+.insert-toggle { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.insert-toggle input { width: 16px; height: 16px; accent-color: #397cf6; }
+.insert-gap { display: block; margin: 3px 0 3px 31px; padding: 4px 8px; border: 1px dashed #a4b7cf; border-radius: 7px; color: #4979ac; font-size: 11px; text-align: left; }
+.insert-gap[aria-pressed="true"] { border-style: solid; background: #e8f2ff; color: #1c5eb5; }
+.app[data-theme="dark"] .insert-gap[aria-pressed="true"] { background: #294160; color: #c5dfff; }

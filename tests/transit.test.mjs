@@ -459,3 +459,26 @@ test('arrivals at a chosen platform exclude trips using a different platform', (
   assert.deepEqual(stopArrivals(stop.id, [services], [], two).map(a => a.itineraryId), ['two'])
   assert.equal(stopArrivals(stop.id, [services], []).length, 2)
 })
+
+test('inserting between repeated stops preserves platforms and unaffected detours by occurrence', async () => {
+  const { insertItineraryStop } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
+  const [a,b,c] = bus.stopIds
+  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:[a,b,a,c], platforms:[1,2,3,4], legs:[[{roadName:'first'}],[{roadName:'split'}],[{roadName:'last'}]] }
+  const result = insertItineraryStop(bus,item,2,a,9)
+  assert.deepEqual(result.stopIds,[a,b,a,a,c])
+  assert.deepEqual(result.platforms,[1,2,9,3,4])
+  assert.deepEqual(result.legs,[[{roadName:'first'}],[],[],[{roadName:'last'}]])
+  assert.deepEqual(item.platforms,[1,2,3,4])
+  assert.throws(() => insertItineraryStop(bus,item,0,a,null), RangeError)
+  assert.throws(() => insertItineraryStop(bus,item,4,a,null), RangeError)
+})
+
+test('inserting into a loop preserves its unaffected closing leg', async () => {
+  const { insertItineraryStop } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
+  const [a,b,c] = bus.stopIds
+  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'loop', stopIds:[a,b,c], platforms:[1,2,3], legs:[[{roadName:'split'}],[{roadName:'middle'}],[{roadName:'close'}]] }
+  const result = insertItineraryStop(bus,item,1,c,4)
+  assert.deepEqual(result.stopIds,[a,c,b,c])
+  assert.deepEqual(result.platforms,[1,4,2,3])
+  assert.deepEqual(result.legs,[[],[],[{roadName:'middle'}],[{roadName:'close'}]])
+})

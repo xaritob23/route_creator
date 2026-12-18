@@ -140,3 +140,38 @@ test('platform picker starts with the platform clicked on the map', async () => 
   assert.deepEqual(chosen.slice(0, 2), [id, node])
   await act(async () => root.unmount())
 })
+
+test('independent trip position input moves the selected occurrence with its platform', async () => {
+  const { IndependentTripEditor } = await server.ssrLoadModule('/src/components/IndependentTripEditor.tsx')
+  const a = 's1253685275', b = 's1253685207'
+  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:[a,b,a], platforms:[11,22,33], legs:[[],[]] }
+  const draft = { type:'bus', number:'1', customName:'', stopIds:[], direction:'bidirectional', vehicleCount:1, legs:[], itineraries:[item] }
+  let changed, root
+  await act(async () => { root = create(React.createElement(IndependentTripEditor, { draft, center:{x:0,y:0}, customStops:[], onUpdate:(v, undoable) => {changed={...v, undoable}} })) })
+  const positions = root.root.findAllByType('input').filter(input => input.props['aria-label']?.startsWith('Позиция остановки'))
+  assert.equal(positions.length, 3)
+  await enterPosition(positions[2], '1')
+  assert.deepEqual(changed.itineraries[0].stopIds, [a,a,b])
+  assert.deepEqual(changed.itineraries[0].platforms, [33,11,22])
+  assert.equal(changed.undoable, true)
+  await act(async () => root.unmount())
+})
+
+test('insert switch and gap choices live in the trip editor and report the selected gap', async () => {
+  const { IndependentTripEditor } = await server.ssrLoadModule('/src/components/IndependentTripEditor.tsx')
+  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:['s1253685275','s1253685207','s336215380'], legs:[[],[]] }
+  const draft = { type:'bus', number:'1', customName:'', stopIds:[], direction:'bidirectional', vehicleCount:1, legs:[], itineraries:[item] }
+  let enabled, gap, root
+  const props = { draft, center:{x:0,y:0}, customStops:[], onUpdate(){}, onInsertModeChange:v => {enabled=v}, onInsertIndexChange:v => {gap=v} }
+  await act(async () => { root = create(React.createElement(IndependentTripEditor, props)) })
+  const label = root.root.findAllByType('label').find(l => l.children.some(c => typeof c === 'string' && c.includes('Insert')))
+  await act(async () => label.findByType('input').props.onChange({target:{checked:true}}))
+  assert.equal(enabled, true)
+  await act(async () => root.update(React.createElement(IndependentTripEditor, {...props, insertMode:true, insertIndex:2})))
+  const buttons = root.root.findAllByType('button').filter(b => b.props.className === 'insert-gap')
+  assert.equal(buttons.length, 2)
+  assert.equal(buttons[1].props['aria-pressed'], true)
+  await act(async () => buttons[0].props.onClick())
+  assert.equal(gap, 1)
+  await act(async () => root.unmount())
+})
