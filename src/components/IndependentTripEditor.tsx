@@ -6,8 +6,9 @@ import { itineraryDraft, itineraryLabel, materializeItineraries, reorderItinerar
 import { defaultHours } from '../utils/scheduledService'
 import { StopSearch } from './Search'
 import { hasAlternatives, platformSummary } from '../utils/platforms'
+import { StopPositionInput } from './StopPositionInput'
 
-export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms, onCreateStop, onPick }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void; onCreateStop?: () => void; onPick?: (id: string) => void }) {
+export function IndependentTripEditor({ draft, center, customStops, onUpdate, selectedId, onSelect, onFocus, onPlatforms, onCreateStop, onPick, insertMode, insertIndex, onInsertModeChange, onInsertIndexChange }: { draft: RouteDraft; center: Point; customStops: readonly CustomStop[]; onUpdate: (change: Partial<RouteDraft>, undoable?: boolean) => void; selectedId?: string; onSelect?: (id: string) => void; onFocus?: (index: number) => void; onPlatforms?: (index: number) => void; onCreateStop?: () => void; onPick?: (id: string) => void; insertMode?: boolean; insertIndex?: number; onInsertModeChange?: (enabled: boolean) => void; onInsertIndexChange?: (index: number) => void }) {
   const [query, setQuery] = useState('')
   const itineraries = draft.itineraries
   const valid = useMemo(() => itineraries ? validItineraries(draft, itineraries) : false, [draft, itineraries, customStops])
@@ -35,16 +36,19 @@ export function IndependentTripEditor({ draft, center, customStops, onUpdate, se
     <div className="compact-row"><label>С <input aria-label="Начало работы рейса" type="time" value={trip.start} onChange={e => patch({ start: e.target.value })} /></label><label>До <input aria-label="Конец работы рейса" type="time" value={trip.end} onChange={e => patch({ end: e.target.value })} /></label></div>
     <label className="compact-row"><input type="checkbox" checked={trip.direction === 'loop'} onChange={e => patch({ direction: e.target.checked ? 'loop' : 'oneway' })} /> Кольцевой рейс</label>
     <p className="compact-hint">Выбирайте остановки на карте или поиском. Чтобы посетить остановку снова, выберите её ещё раз и укажите платформу. Перетащите линию, чтобы изменить путь.</p>
+    <label className="insert-toggle"><input type="checkbox" checked={!!insertMode} onChange={e => onInsertModeChange?.(e.target.checked)} /> Insert · вставка между остановками</label>
+    {insertMode && <p className="compact-hint" role="status">{trip.stopIds.length < 2 ? 'Добавьте хотя бы две остановки, чтобы выбрать место вставки.' : insertIndex == null ? 'Выберите промежуток между остановками, затем укажите новую остановку на карте или через поиск.' : `Выбран промежуток ${insertIndex}–${insertIndex + 1}. Укажите новую остановку на карте или через поиск.`}</p>}
     <button type="button" className="new-route-stop" onClick={onCreateStop}>+ Своя остановка</button>
     <StopSearch query={query} setQuery={setQuery} center={center} tram={draft.type === 'tram'} customStops={customStops} onChoose={id => onPick ? onPick(id) : setStops([...trip.stopIds, id])}>
       <div className="edit-list">{trip.stopIds.map((id, i) => <Fragment key={`${id}-${i}`}><div className="edit-row">
-        <span className="edit-index">{i + 1}</span><button type="button" className="edit-name" onClick={() => onFocus?.(i)}>{getStop(id)?.name ?? id}</button>
+        <StopPositionInput position={i + 1} min={1} max={trip.stopIds.length} name={getStop(id)?.name ?? id} onMove={target => { const order = trip.stopIds.map((_, j) => j); order.splice(target - 1, 0, ...order.splice(i, 1)); reorder(order) }} /><button type="button" className="edit-name" onClick={() => onFocus?.(i)}>{getStop(id)?.name ?? id}</button>
         <button type="button" className="icon-button mini" disabled={i === 0} aria-label="Выше" onClick={() => {const order = trip.stopIds.map((_, j) => j); [order[i-1], order[i]] = [order[i], order[i-1]]; reorder(order)}}>↑</button>
         <button type="button" className="icon-button mini" disabled={i === trip.stopIds.length - 1} aria-label="Ниже" onClick={() => {const order = trip.stopIds.map((_, j) => j); [order[i+1], order[i]] = [order[i], order[i+1]]; reorder(order)}}>↓</button>
         <button type="button" className="icon-button mini danger" aria-label="Удалить остановку" onClick={() => reorder(trip.stopIds.map((_, j) => j).filter(j => j !== i))}>×</button>
       </div>
         {!!trip.legs[i]?.length && <button type="button" className="link-button" onClick={() => patch({ legs: trip.legs.map((leg, j) => i === j ? [] : leg) })}>Сбросить путь после этой остановки</button>}
         {hasAlternatives(id) && <button type="button" className="platform-edit" onClick={() => onPlatforms?.(i)}>{trip.platforms?.[i] == null ? 'Автовыбор платформы' : platformSummary(id, trip.platforms[i])} · изменить</button>}
+        {insertMode && i < trip.stopIds.length - 1 && <button type="button" className="insert-gap" aria-pressed={insertIndex === i + 1} onClick={() => onInsertIndexChange?.(i + 1)}>+ Вставить между {i + 1} и {i + 2}</button>}
       </Fragment>)}</div>
     </StopSearch>
     <button type="button" className="link-button" disabled={itineraries.length <= (trip.pairId ? 2 : 1)} onClick={() => { const remaining = itineraries.filter(t => trip.pairId ? t.pairId !== trip.pairId : t.id !== trip.id); setAll(remaining); onSelect?.(remaining[0].id) }}>{trip.pairId ? 'Удалить эту пару' : 'Удалить этот рейс'}</button>
