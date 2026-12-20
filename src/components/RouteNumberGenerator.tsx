@@ -28,8 +28,13 @@ export function RouteNumberGenerator({
   const selected = SECTORS[sector - 1],
     settings = CATEGORIES[category]
   const short = category === 'express' || category === 'magistral'
-  const preview = routeAppearance({ ...draft, category, routeColor: color })
+  const preview = routeAppearance({ ...draft, category, routeColor: color, customColor: undefined, hideCategoryColor: false })
   const reset = () => setResult(undefined)
+  function applyAppearance() {
+    // Keep the existing number, sector and all trip schedules untouched.
+    onUpdate({ category, routeColor: color, customColor: undefined, hideCategoryColor: false }, true)
+    onBack()
+  }
   function generate() {
     const next = generateNumber(
       category,
@@ -194,6 +199,9 @@ export function RouteNumberGenerator({
         </a>
       </div>
       <div className="panel-footer divided">
+        <button className="primary-button" type="button" onClick={applyAppearance}>
+          <Palette size={19} />Применить тип и цвет без изменения номера
+        </button>
         <button className={result?.status === 'success' ? 'primary-button' : 'secondary-button'} onClick={onBack}>
           {result?.status === 'success' && <Check size={19} />}К настройкам маршрута
         </button>

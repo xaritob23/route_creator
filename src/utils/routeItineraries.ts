@@ -76,26 +76,3 @@ export function reorderItineraryStops(route: RouteDraft, itinerary: RouteItinera
   })
   return next
 }
-
-/** Insert by occurrence so repeated stops retain their own platforms and detours. */
-export function insertItineraryStop(route: RouteDraft, itinerary: RouteItinerary, index: number, id: string, platform: number | null) {
-  if (!Number.isInteger(index) || index < 1 || index >= itinerary.stopIds.length) throw new RangeError('Insertion must be between existing stops')
-  const ids = [...itinerary.stopIds]
-  ids.splice(index, 0, id)
-  const result = changeStops(itineraryDraft(route, itinerary), ids)
-  const platforms = itinerary.stopIds.map((_, i) => itinerary.platforms?.[i] ?? null)
-  platforms.splice(index, 0, platform)
-  result.platforms = platforms
-  // Index the original visits, not IDs: stops and platforms may be repeated.
-  const old = itinerary.stopIds.map((_, i) => i)
-  const next = [...old]
-  next.splice(index, 0, -1)
-  const close = (indices: number[], stops: string[]) => itinerary.direction === 'loop' && stops.length > 1 && stops[0] !== stops[stops.length - 1] ? [...indices, indices[0]] : indices
-  const oldPath = close(old, itinerary.stopIds), newPath = close(next, ids)
-  result.legs = newPath.slice(1).map((end, i) => {
-    const start = newPath[i]
-    const oldLeg = oldPath.findIndex((node, j) => start !== -1 && end !== -1 && node === start && oldPath[j + 1] === end)
-    return oldLeg < 0 ? [] : itinerary.legs[oldLeg] ?? []
-  })
-  return result
-}

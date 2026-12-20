@@ -25,16 +25,18 @@ export function RouteBadge({
   number,
   color,
   textColor,
+  isAeroexpress = false,
 }: {
   type: TransportType
   number: string
   color?: string
   textColor?: string
+  isAeroexpress?: boolean
 }) {
   const meta = TRANSPORT_META[type]
   return (
     <span className={`route-badge ${color === '#ffdc33' ? 'suburban-badge' : ''}`} style={{ backgroundColor: color || meta.color, color: textColor || meta.textColor }}>
-      {color === '#ed1c24' ? <img src={aeroexpressMark} width={19} height={19} alt="" style={{objectFit: 'contain', background: 'white', borderRadius: '50%'}} /> : <TransportGlyph type={type} size={18} />}
+      {isAeroexpress ? <img src={aeroexpressMark} width={19} height={19} alt="" style={{objectFit: 'contain', background: 'white', borderRadius: '50%'}} /> : <TransportGlyph type={type} size={18} />}
       {number}
     </span>
   )

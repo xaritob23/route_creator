@@ -178,3 +178,52 @@ test('saved stops and routes restore together without changing their network anc
     globalThis.localStorage = previousStorage
   }
 })
+
+test('same-named custom stops form a station without losing platform identities', async () => {
+  const a = stop(roadPoint, false)
+  const b = { ...a, id: 'custom-stop-second', name: '  НОВАЯ   ОСТАНОВКА ' }
+  const rail = stop(railPoint, true)
+  db.setCustomStops([a, b, rail])
+  try {
+    const choices = platformsAt(a.id)
+    assert.deepEqual(new Set(choices.map(p => p.stopId)), new Set([a.id, b.id]))
+    assert.equal(new Set(choices.map(p => `${p.stopId}:${p.node}`)).size, choices.length)
+    assert.deepEqual(db.customStopGroup(rail.id).map(s => s.id), [rail.id])
+    const { platformSummary } = await server.ssrLoadModule('/src/utils/platforms.ts')
+    assert.match(platformSummary(b.id, -1), /Платформа 3/)
+    db.setCustomStops([a, rail])
+    assert.ok(platformsAt(a.id).every(p => p.stopId === a.id))
+  } finally { db.setCustomStops([]) }
+})
+
+test('stop deletion checks all saved trips and old return paths', async () => {
+  const { routeUsesStop } = await server.ssrLoadModule('/src/utils/stopReferences.ts')
+  const legacy = { ...draft('bus', ['a']), returnStopIds: ['b'] }
+  assert.equal(routeUsesStop(legacy, 'b'), true)
+  const independent = { ...legacy, itineraries: [{ stopIds: ['c'], enabled: false }] }
+  assert.equal(routeUsesStop(independent, 'c'), true)
+  assert.equal(routeUsesStop(independent, 'a'), false)
+})
+
+test('custom route color overrides category without changing the number', async () => {
+  const { routeAppearance } = await server.ssrLoadModule('/src/utils/routeAppearance.ts')
+  const data = { ...draft('bus', []), category: 'main', customColor: '#ffffff' }
+  assert.equal(routeAppearance(data).color, '#ffffff')
+  assert.equal(routeAppearance(data).textColor, '#20242b')
+  assert.equal(data.number, '5')
+})
+
+test('a single platform does not display a redundant selection control', async () => {
+  const s = { ...stop(roadPoint, false), opposite: undefined }
+  db.setCustomStops([s])
+  try {
+    const { hasAlternatives } = await server.ssrLoadModule('/src/utils/platforms.ts')
+    assert.equal(platformsAt(s.id).length, 1)
+    assert.equal(hasAlternatives(s.id), false)
+    const React = await import('react')
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { StopPanel } = await server.ssrLoadModule('/src/components/SidebarPanel.tsx')
+    const html = renderToStaticMarkup(React.createElement(StopPanel, { stop:s, routes:[], vehicles:[], onBack(){}, onRoute(){}, onCreate(){} }))
+    assert.doesNotMatch(html, /aria-label="Платформа остановки"/)
+  } finally { db.setCustomStops([]) }
+})

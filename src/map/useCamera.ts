@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Camera, Point, View } from '../types/transit'
-import { toMap } from '../data/cityMapData'
+import { info, toMap } from '../data/cityMapData'
 
 export const mobileBreakpoint = 740
 export const maxZoom = 2.6
@@ -8,18 +8,20 @@ const size = () => ({ width: window.innerWidth, height: window.innerHeight })
 type Size = ReturnType<typeof size>
 
 export function minZoom(s: Size) {
-  return Math.max(0.02, s.width / 35400, s.height / 39000)
+  return Math.max(0.003, Math.min(s.width, s.height) / 150000)
 }
 
 export function clampCamera(c: Camera, s: Size): Camera {
   const zoom = Math.max(minZoom(s), Math.min(maxZoom, c.zoom))
-  const mobile = s.width <= mobileBreakpoint
-  const left = mobile ? 0 : s.width < 1050 ? 358 : 402
-  const lower = mobile ? Math.min(s.height * 0.48, 388) : 0
-  // Keep even peripheral stops reachable outside the floating panels.
+  // Allow the camera centre
+  // beyond those bounds when a side panel shifts the visible frame, especially
+  // when fitting distant platforms at a small zoom.
+  const marginX = s.width / (2 * zoom)
+  const marginY = s.height / (2 * zoom)
+  const extent = info.coordBits === 32 ? 100000 : 32768
   return {
-    x: Math.max(-19300 + (s.width / 2 - left) / zoom, Math.min(17050 - (s.width / 2 - 70) / zoom, c.x)),
-    y: Math.max(-19300 + (s.height / 2 - 70) / zoom, Math.min(21150 - (s.height / 2 - lower) / zoom, c.y)),
+    x: Math.max(-extent - marginX, Math.min(extent + marginX, c.x)),
+    y: Math.max(-extent - marginY, Math.min(extent + marginY, c.y)),
     zoom,
   }
 }
@@ -121,8 +123,8 @@ export function useCamera(collapsed: boolean, sheetHeight = 0, lowPower = false)
     const frame = visibleFrame(viewport, false, sheetHeight)
     const z = Math.min(
       large ? 0.88 : 0.64,
-      (frame.width - 92) / Math.max(1, r - l),
-      (frame.height - 88) / Math.max(1, b - t)
+      Math.max(1, frame.width - 92) / Math.max(1, r - l),
+      Math.max(1, frame.height - 88) / Math.max(1, b - t)
     )
     fly(center({ x: (l + r) / 2, y: (b + t) / 2 }, Math.max(z, minZoom(viewport)), viewport, false, sheetHeight))
   }

@@ -39,6 +39,7 @@ interface Props {
   onFollow: (p: Point) => void
   platformOptions?: Platform[]
   previewPlatform?: number
+  previewPlatformStopId?: string
   onPlatform: (p: Platform) => void
   route?: TransitRoute
   selected?: string
@@ -534,7 +535,7 @@ export function TransitMap(props: Props) {
       {platformPins.length > 0 && (
         <svg className="platform-leaders" width={v.width} height={v.height} aria-hidden="true">
           {platformPins.map(({ p, anchor, point }) => (
-            <g key={p.node}>
+            <g key={`${p.stopId}:${p.node}`}>
               <line x1={anchor.x} y1={anchor.y} x2={point.x} y2={point.y} stroke="#508cd6" strokeWidth="1.7" />
               <circle cx={anchor.x} cy={anchor.y} r="3" stroke="white" strokeWidth="1.5" fill="#216ee8" />
             </g>
@@ -544,9 +545,9 @@ export function TransitMap(props: Props) {
       {platformPins.map(({ p, point }) => {
         return (
           <button
-            key={p.node}
+            key={`${p.stopId}:${p.node}`}
             data-platform={p.node}
-            className={`platform-marker ${p.node === props.previewPlatform ? 'active' : ''}`}
+            className={`platform-marker ${p.node === props.previewPlatform && p.stopId === props.previewPlatformStopId ? 'active' : ''}`}
             style={{ left: point.x, top: point.y }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => props.onPlatform(p)}

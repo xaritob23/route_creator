@@ -24,7 +24,7 @@ import { MemoRouteBuilderPanel as RouteBuilderPanel } from './components/RouteBu
 import { TransitMap } from './components/TransitMap'
 import { Help, MapControls } from './components/MapControls'
 import { newServiceSchedule } from './utils/scheduledService'
-import { insertItineraryStop, itineraryDraft, itineraryGeometry, materializeItineraries } from './utils/routeItineraries'
+import { itineraryDraft, itineraryGeometry, materializeItineraries } from './utils/routeItineraries'
 import { SimulationClock } from './utils/simulationClock'
 import { MemoPlatformPicker as PlatformPicker, type PlatformRequest } from './components/PlatformPicker'
 import { platformsAt, platformPosition, type Platform } from './utils/platforms'
@@ -32,6 +32,7 @@ import { isPlaceholderNumber } from './utils/numberGenerator'
 import { useStableActions, useSettledValue } from './utils/useStableActions'
 import { warmUpRouting } from './utils/routingPreview'
 import { CityManager } from './components/CityManager'
+import { routeUsesStop } from './utils/stopReferences'
 import { loadTheme, saveTheme } from './utils/theme'
 import { selectPlatformOrOpenPicker } from './utils/platformSelection'
 import { CustomStopEditor, type CustomStopForm } from './components/CustomStopEditor'
@@ -98,8 +99,6 @@ export function App() {
   const [routingBusy, setRoutingBusy] = useState(false)
   const [previewReturn, setPreviewReturn] = useState(false)
   const [selectedItineraryId, setSelectedItineraryId] = useState<string>()
-  const [insertMode, setInsertMode] = useState(false)
-  const [insertGap, setInsertGap] = useState<{ itineraryId: string; index: number; left: string; right: string }>()
   const [collapsed, setCollapsed] = useState(false)
   const [layers, setLayers] = useState<Layers>({ stops: true, routes: true, rails: false, names: true, numbers: true, metro: true })
   const [speed, setSpeed] = useState(1)
@@ -134,9 +133,7 @@ export function App() {
   const stop = selection.stopId ? getStop(selection.stopId) : undefined
   const draft = editor?.draft
   const editedStopId = stopForm?.id
-  const stopLocked =
-    !!editedStopId &&
-    (routes.some((r) => (r.data.stopIds.includes(editedStopId) || r.data.returnStopIds?.includes(editedStopId) || r.data.itineraries?.some(t => t.stopIds.includes(editedStopId)))) || !!(draft?.stopIds.includes(editedStopId) || draft?.returnStopIds?.includes(editedStopId) || draft?.itineraries?.some(t => t.stopIds.includes(editedStopId))))
+  const stopLocked = !!editedStopId && (routes.some(r => routeUsesStop(r.data, editedStopId)) || (!!draft && routeUsesStop(draft, editedStopId)))
   const stopPoint = useMemo(
     () => stopForm?.position && stopAttachmentPoint(stopForm.position, stopForm.hasTram),
     [stopForm?.position, stopForm?.hasTram]
@@ -159,7 +156,6 @@ export function App() {
     [draft?.type, draft?.direction, draft?.stopIds, draft?.legs, draft?.platforms, draft?.returnPlatforms, draft?.returnStopIds, draft?.returnStopPlatforms, draft?.returnLegs, customStops]
   )
   const selectedItinerary = draft?.itineraries?.find(t => t.id === selectedItineraryId) ?? draft?.itineraries?.[0]
-  const insertIndex = insertGap && selectedItinerary?.id === insertGap.itineraryId && selectedItinerary.stopIds[insertGap.index - 1] === insertGap.left && selectedItinerary.stopIds[insertGap.index] === insertGap.right ? insertGap.index : undefined
   const showingReturn = !!draft && !selectedItinerary && draft.direction === 'bidirectional' && draft.stopIds.length >= 2 && previewReturn
   const mapDraft = useMemo(() => draft && (selectedItinerary ? itineraryDraft(draft, selectedItinerary) : showingReturn ? returnDraft(draft) : draft), [draft, selectedItinerary, showingReturn, customStops])
   const mapGeometry = useMemo(() => selectedItinerary && draft ? itineraryGeometry(draft, selectedItinerary) : showingReturn ? returnGeometry : geometry, [selectedItinerary, mapDraft, showingReturn, returnGeometry, geometry, customStops])
@@ -177,8 +173,8 @@ export function App() {
     return () => observer.disconnect()
   }, [camera.mobile])
   useEffect(() => {
-    if (lowPower || !camera.mobile || !platformRequest || collapsed) return
-    const frame = requestAnimationFrame(() => camera.fit(platformsAt(platformRequest.stopId).slice(0, 12), true))
+    if (!camera.mobile || !platformRequest || collapsed) return
+    const frame = requestAnimationFrame(() => camera.fit(platformsAt(platformRequest.stopId), true))
     return () => cancelAnimationFrame(frame)
   }, [platformRequest?.stopId, camera.mobile, sheetHeight, collapsed, lowPower])
   useEffect(() => {
@@ -294,8 +290,6 @@ export function App() {
 
   function create(from?: string) {
     setSelectedItineraryId(undefined)
-    setInsertMode(false)
-    setInsertGap(undefined)
     setPreviewReturn(false)
     setFollowing(false)
     setCollapsed(false)
@@ -310,8 +304,6 @@ export function App() {
 
   function edit(r: TransitRoute) {
     setSelectedItineraryId(undefined)
-    setInsertMode(false)
-    setInsertGap(undefined)
     setPreviewReturn(false)
     const { id, visible: _visible, ...draft } = r.data
     setFollowing(false)
@@ -331,15 +323,13 @@ export function App() {
       return
     }
     if (selectedItinerary) {
-      if (insertMode && insertIndex === undefined) return message('Сначала выберите промежуток между остановками в редакторе')
       selectPlatformOrOpenPicker(platform,
         node => { appendItineraryStop(id, fromSearch, '', node) },
         () => {
           setPlatformRequest({ stopId: id, itineraryId: selectedItinerary.id, append: true })
           setPlatformPreview(undefined)
-          if (lowPower) camera.focus(s, camera.view.zoom)
-          else camera.fit(platformsAt(id).slice(0, 12), true)
-        })
+          camera.fit(platformsAt(id), true)
+        }, platformsAt(id), id)
     }
     else if (showingReturn) appendReturnStop(id, fromSearch)
     else appendStop(id, null, null, fromSearch)
@@ -350,16 +340,12 @@ export function App() {
     const stop = getStop(id)
     if (!stop || stop.hasTram !== (draft.type === 'tram')) { message(`${errorPrefix}Выберите остановку для этого вида транспорта.`); return false }
     const base = itineraryDraft(draft, selectedItinerary)
-    if (insertMode && insertIndex === undefined) { message(`${errorPrefix}Сначала выберите промежуток между остановками в редакторе`); return false }
-    const next = insertMode
-      ? insertItineraryStop(draft, selectedItinerary, insertIndex!, id, platform)
-      : changeStops(base, [...selectedItinerary.stopIds, id])
-    if (!insertMode) next.platforms[next.stopIds.length - 1] = platform
+    const next = changeStops(base, [...selectedItinerary.stopIds, id])
+    next.platforms[next.stopIds.length - 1] = platform
     const candidate = { ...base, ...next }
     const result = computeGeometry(candidate)
     if (result.error) { message(errorPrefix + result.error); return false }
     update({ itineraries: draft.itineraries.map(t => t.id === selectedItinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
-    if (insertMode) setInsertGap(undefined)
     if (focus) camera.focus(stop, Math.max(0.35, camera.view.zoom))
     return true
   }
@@ -440,7 +426,7 @@ export function App() {
       const ids = [...itinerary.stopIds]
       ids[platformRequest.index] = id
       const next = changeStops(itineraryDraft(draft, itinerary), ids)
-      next.platforms[platformRequest.index] = forward
+      next.platforms = itinerary.stopIds.map((_, i) => i === platformRequest.index ? forward : itinerary.platforms?.[i] ?? null)
       const g = computeGeometry({ ...itineraryDraft(draft, itinerary), ...next })
       if (g.error) return message(g.error)
       update({ itineraries: draft.itineraries.map(t => t.id === itinerary.id ? { ...t, stopIds: next.stopIds, legs: next.legs, platforms: next.platforms } : t) }, true)
@@ -559,8 +545,8 @@ export function App() {
 
   function deleteSelectedStop() {
     if (!stop || !isCustomStop(stop)) return
-    if (routes.some((r) => (r.data.stopIds.includes(stop.id) || r.data.returnStopIds?.includes(stop.id) || r.data.itineraries?.some(t => t.stopIds.includes(stop.id)))) || draft?.stopIds.includes(stop.id) || draft?.returnStopIds?.includes(stop.id) || draft?.itineraries?.some(t => t.stopIds.includes(stop.id))) {
-      message('Сначала удалите остановку из маршрутов, в которых она используется.')
+    if (routes.some(r => routeUsesStop(r.data, stop.id)) || (!!draft && routeUsesStop(draft, stop.id))) {
+      message('Сначала удалите остановку из рейсов, в которых она используется.')
       return
     }
     if (!commitCustomStops(customStops.filter((s) => s.id !== stop.id))) return
@@ -751,8 +737,7 @@ export function App() {
       const id = draft.stopIds[index]
       setPlatformRequest({ stopId: id, index })
       setPlatformPreview(undefined)
-      if (lowPower) camera.focus(getStop(id), camera.view.zoom)
-      else camera.fit(platformsAt(id).slice(0, 12), true)
+      camera.fit(platformsAt(id), true)
     },
     focusReturnStop: (index: number) => {
       if (!draft) return
@@ -764,8 +749,7 @@ export function App() {
       const ids = draft.returnStopIds ?? [...draft.stopIds].reverse()
       setPlatformRequest({ stopId: ids[index], index, returnOnly: true })
       setPlatformPreview(undefined)
-      if (lowPower) camera.focus(getStop(ids[index]), camera.view.zoom)
-      else camera.fit(platformsAt(ids[index]).slice(0, 12), true)
+      camera.fit(platformsAt(ids[index]), true)
     },
     cancelPlatforms: () => {
       setPlatformRequest(undefined)
@@ -836,13 +820,9 @@ export function App() {
               returnGeometry={returnGeometry}
               previewReturn={showingReturn}
               selectedItineraryId={selectedItinerary?.id}
-              onSelectItinerary={(id) => { setSelectedItineraryId(id); setInsertGap(undefined) }}
-              insertMode={insertMode}
-              insertIndex={insertIndex}
-              onInsertModeChange={(enabled) => { setInsertMode(enabled); setInsertGap(undefined) }}
-              onInsertIndexChange={(index) => { if (selectedItinerary && index > 0 && index < selectedItinerary.stopIds.length) setInsertGap({ itineraryId: selectedItinerary.id, index, left: selectedItinerary.stopIds[index - 1], right: selectedItinerary.stopIds[index] }) }}
+              onSelectItinerary={setSelectedItineraryId}
               onItineraryFocus={(index) => { if (selectedItinerary) camera.focus(platformPosition(selectedItinerary.stopIds[index], selectedItinerary.platforms?.[index] ?? mapGeometry?.platforms[index])) }}
-              onItineraryPlatforms={(index) => { if (!selectedItinerary) return; const id = selectedItinerary.stopIds[index]; setPlatformRequest({ stopId: id, index, itineraryId: selectedItinerary.id }); setPlatformPreview(undefined); if (lowPower) camera.focus(getStop(id), camera.view.zoom); else camera.fit(platformsAt(id).slice(0, 12), true) }}
+              onItineraryPlatforms={(index) => { if (!selectedItinerary) return; const id = selectedItinerary.stopIds[index]; setPlatformRequest({ stopId: id, index, itineraryId: selectedItinerary.id }); setPlatformPreview(undefined); camera.fit(platformsAt(id), true) }}
               onPreviewDirection={actions.switchPreview}
               onUpdate={actions.update}
               onSave={actions.launch}
@@ -863,7 +843,7 @@ export function App() {
             <StopPanel
               stop={stop}
               platform={selection.stopPlatform}
-              onPlatformSelect={(node) => setSelection(current => ({ ...current, stopPlatform: node }))}
+              onPlatformSelect={(node, id) => setSelection(current => ({ ...current, stopId: id ?? current.stopId, stopPlatform: node }))}
               routes={routes}
               vehicles={vehicles}
               onRoute={actions.showRoute}
@@ -959,6 +939,7 @@ export function App() {
         onFollow={camera.follow}
         platformOptions={platformOptions}
         previewPlatform={platformPreview?.node}
+        previewPlatformStopId={platformPreview?.stopId}
         onPlatform={previewPlatform}
         route={editor ? undefined : route}
         selected={editor ? undefined : stop?.id}

@@ -116,6 +116,7 @@ export interface RouteDraft {
   category?: RouteCategory
   sector?: number
   routeColor?: string
+  customColor?: string
   hideCategoryColor?: boolean
 }
 

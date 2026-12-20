@@ -10,13 +10,14 @@ export interface Edge {
   flags: number
   kind: number
   name: string
-  coords: Int16Array
+  coords: Int16Array | Int32Array
   length: number
   cost: number
 }
 
 type Info = {
   date: string
+  coordBits?: 32
   city?: string
   origin?: [number, number]
   radius?: number
@@ -67,6 +68,10 @@ function short() {
   cursor += 2
   return data.getInt16(cursor - 2, true)
 }
+function signedInt() {
+  cursor += 4
+  return data.getInt32(cursor - 4, true)
+}
 function variable() {
   let value = 0,
     shift = 0,
@@ -106,6 +111,15 @@ export function setCustomStops(stops: readonly CustomStop[]) {
   }
 }
 export const getStop = (id: string) => stopMap.get(id)!
+
+/** User-created stops with the same name and mode are platforms of one stop. */
+export function customStopGroup(id: string): CustomStop[] {
+  const origin = stopMap.get(id)
+  if (!origin || !('attachment' in origin)) return []
+  const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru').replace(/ё/g, 'е')
+  return customIds.map(id => stopMap.get(id)).filter((s): s is CustomStop => !!s && 'attachment' in s && s.hasTram === origin.hasTram && key(s.name) === key(origin.name))
+}
+
 export const nodeCount = uint()
 const edgeCount = uint()
 export const nodes: Point[] = new Array(nodeCount)
@@ -121,7 +135,8 @@ for (let id = 0; id < edgeCount; id++) {
     name = info.names[short() & 65535]
   const flags = raw[cursor++],
     kind = flags & 7
-  const coords = new Int16Array(variable() * 2)
+  const coordLength = variable() * 2
+  const coords = info.coordBits === 32 ? new Int32Array(coordLength) : new Int16Array(coordLength)
   let length = 0,
     x = 0,
     y = 0
@@ -170,10 +185,10 @@ export const chunks: Chunk[] = []
 const chunkCount = uint()
 for (let i = 0; i < chunkCount; i++) {
   const layer = raw[cursor++],
-    x = short(),
-    y = short(),
-    right = short(),
-    bottom = short()
+    x = info.coordBits === 32 ? signedInt() : short(),
+    y = info.coordBits === 32 ? signedInt() : short(),
+    right = info.coordBits === 32 ? signedInt() : short(),
+    bottom = info.coordBits === 32 ? signedInt() : short()
   const size = uint()
   chunks.push({ layer, x, y, right, bottom, start: cursor, end: cursor + size })
   cursor += size

@@ -106,3 +106,34 @@ test('category colors can be hidden and restored without losing configuration', 
   assert.notEqual(routeAppearance(hidden).color, route.routeColor)
   assert.equal(routeAppearance({ ...hidden, hideCategoryColor:false }).color, route.routeColor)
 })
+
+test('generator applies category and selected color without generating a number or modifying trip settings', async () => {
+  const React = await import('react')
+  const { act, create } = await import('react-test-renderer')
+  const { RouteNumberGenerator } = await server.ssrLoadModule('/src/components/RouteNumberGenerator.tsx')
+  const original = { id: 'r', number: '42', type: 'bus', direction: 'oneway', sector: 3, stopIds: [], legs: [], category: 'local', customColor: '#ffffff', hideCategoryColor: true, itineraries: [{ id: 'trip', start: '05:30', end: '01:00' }] }
+  let change, undoable, back = 0, root
+  const previous = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  try {
+    await act(async () => { root = create(React.createElement(RouteNumberGenerator, { draft: original, routes: [], onUpdate: (c, u) => { change = c; undoable = u }, onBack: () => back++ })) })
+    const radio = root.root.findAllByType('input').find(input => input.props.value === 'express')
+    await act(async () => radio.props.onChange())
+    const color = root.root.findAllByType('button').find(button => button.props['aria-label'] === 'Цвет #e8414d')
+    await act(async () => color.props.onClick())
+    const apply = root.root.findAllByType('button').find(button => React.Children.toArray(button.props.children).some(child => typeof child === 'string' && child.includes('без изменения номера')))
+    await act(async () => apply.props.onClick())
+    assert.equal(back, 1)
+    assert.equal(undoable, true)
+    assert.deepEqual(change, { category: 'express', routeColor: '#e8414d', customColor: undefined, hideCategoryColor: false })
+    const updated = { ...original, ...change }
+    assert.equal(updated.number, '42')
+    assert.equal(updated.sector, 3)
+    assert.deepEqual(updated.itineraries, original.itineraries)
+    assert.equal(routeAppearance(updated).color, '#e8414d')
+  } finally {
+    if (root) await act(async () => root.unmount())
+    if (previous === undefined) delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    else globalThis.IS_REACT_ACT_ENVIRONMENT = previous
+  }
+})

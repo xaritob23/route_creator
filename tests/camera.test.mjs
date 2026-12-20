@@ -40,3 +40,33 @@ test('low power mode moves instantly while preserving explicit zoom and fit', as
     }
   }
 })
+
+test('fit includes distant platforms with the side panel on desktop and mobile', async () => {
+  const previous = { window: globalThis.window, matchMedia: globalThis.matchMedia, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT }
+  globalThis.matchMedia = () => ({ matches: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  let root
+  try {
+    for (const [width, height, sheet] of [[1280, 800, 0], [390, 844, 330]]) {
+      globalThis.window = { innerWidth: width, innerHeight: height, addEventListener() {}, removeEventListener() {} }
+      let camera
+      function Harness() { camera = useCamera(false, sheet, true); return null }
+      await act(async () => { root = create(React.createElement(Harness)) })
+      const points = [{ x: -18000, y: -17500 }, { x: 16000, y: 20500 }]
+      await act(async () => { camera.fit(points, true) })
+      for (const p of points) {
+        const x = width / 2 + (p.x - camera.view.x) * camera.view.zoom
+        const y = height / 2 + (p.y - camera.view.y) * camera.view.zoom
+        const left = width <= 740 ? 0 : 402
+        const bottom = width <= 740 ? sheet : 0
+        assert.ok(x >= left && x <= width && y >= 0 && y <= height - bottom, `platform visible at ${width}x${height}: ${x}, ${y}`)
+      }
+      await act(async () => root.unmount()); root = undefined
+    }
+  } finally {
+    if (root) await act(async () => root.unmount())
+    for (const [key, value] of Object.entries(previous)) value === undefined ? delete globalThis[key] : globalThis[key] = value
+  }
+})

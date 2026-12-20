@@ -22,3 +22,7 @@ Thumbs.db
 # Local caches / temporary files
 .vite/
 .qa/ 
+
+# Python tooling environments and caches
+.venv/
+__pycache__/
