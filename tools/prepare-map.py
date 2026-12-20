@@ -2,7 +2,7 @@
 
 pip install osmium shapely networkx
 curl -O https://download.bbbike.org/osm/bbbike/Moscow/Moscow.osm.pbf
-python tools/prepare-map.py Moscow.osm.pbf
+python tools/prepare-map.py Moscow.osm.pbf /tmp/moscow-new.bin
 
 Geometry uses local metres relative to 37.62 E, 55.75 N. Network nodes are
 identified by OSM references, not proximity: overpasses are not junctions.
@@ -120,6 +120,7 @@ denied = {'private', 'no', 'customers', 'permit', 'delivery', 'agricultural', 'f
 ways = []
 intersections = Counter()
 stops, streets = {}, defaultdict(list)
+platform_candidates = []
 metro, districts, parks = [], [], []
 names = {'': 0}
 
@@ -192,6 +193,11 @@ def read_node(n):
     if t.get('place') in ('suburb', 'town'):
         districts.append([x, y, name])
     tram = t.get('railway') == 'tram_stop' or t.get('tram') == 'yes'
+    if (t.get('highway') == 'bus_stop' or t.get('public_transport') == 'platform' or t.get('railway') == 'tram_stop'):
+        if tram:
+            platform_candidates.append((True, n.id, x, y, ' '.join(name.split())))
+        if not tram or t.get('bus') == 'yes' or t.get('trolleybus') == 'yes':
+            platform_candidates.append((False, n.id, x, y, ' '.join(name.split())))
     if t.get('public_transport') == 'stop_position' or (tram and t.get('railway') == 'tram_stop'):
         if tram:
             stops[(True, n.id)] = (x, y, ' '.join(name.split()))
@@ -255,6 +261,40 @@ def network():
             group = [x, y, ('t' if tram else 's') + str(ref), name, []]
             groups.append(group)
         group[4].append(nodes[key])
+    # Platform-only stops are often beside (rather than on) the OSM way.
+    # Attach them to a nearby usable vertex of the correct network, never to
+    # the opposite mode. Prefer actual stop_position data where already mapped.
+    vertices = {}
+    for flags, _, refs, pts in ways:
+        mode = flags & 7 == 6
+        for ref, point in zip(refs, pts):
+            node = nodes.get((mode, ref))
+            if node is not None and node in usable:
+                vertices[node] = (mode, *point)
+    cells = defaultdict(list)
+    for node, (mode, x, y) in vertices.items():
+        cells[(mode, x // 120, y // 120)].append((node, x, y))
+    added = 0
+    for mode, ref, x, y, name in platform_candidates:
+        groups = by_name[(mode, name)]
+        if any(math.hypot(g[0] - x, g[1] - y) < 45 for g in groups):
+            continue
+        options = [item for cx in range(x // 120 - 1, x // 120 + 2)
+                   for cy in range(y // 120 - 1, y // 120 + 2)
+                   for item in cells.get((mode, cx, cy), ())]
+        if not options:
+            continue
+        node, nx_, ny_ = min(options, key=lambda item: (item[1] - x)**2 + (item[2] - y)**2)
+        if math.hypot(nx_ - x, ny_ - y) > 120:
+            continue
+        group = next((g for g in groups if math.hypot(g[0] - x, g[1] - y) <= 210), None)
+        if not group:
+            group = [x, y, ('t' if mode else 's') + str(ref), name, []]
+            groups.append(group)
+        if node not in group[4]:
+            group[4].append(node)
+            added += 1
+    print('Additional platform-only candidates', added)
     stations = [g for groups in by_name.values() for g in groups]
     print('Stations', len(stations), 'tram', sum(s[2][0] == 't' for s in stations), 'platforms', sum(len(s[4]) for s in stations))
     road_data = bytearray(pack('<II', len(nodes), len(segments)))
@@ -268,6 +308,10 @@ def network():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) != 3:
+        raise SystemExit('Usage: python tools/prepare-map.py INPUT.osm.pbf OUTPUT.bin (do not overwrite the legacy map)')
+    if Path(sys.argv[2]).resolve() == Path('src/data/moscow.bin').resolve():
+        raise SystemExit('Do not overwrite the legacy map: build separately, then merge with tools/merge-map.py')
     db = osmium.FileProcessor(sys.argv[1]).with_areas().with_filter(osmium.filter.KeyFilter(
         'highway', 'railway', 'public_transport', 'place', 'leisure', 'landuse', 'natural', 'building', 'waterway', 'historic', 'area:highway'
     ))
@@ -284,10 +328,10 @@ if __name__ == '__main__':
     info = json.dumps({
         'copyright': 'Map data (c) OpenStreetMap contributors. ODbL 1.0 https://openstreetmap.org/copyright',
         'source': db.header.get('generator'), 'date': db.header.get('osmosis_replication_timestamp'),
-        'metro': metro, 'districts': sorted(districts, key=lambda p: p[2]), 'stops': stations,
+        'coordBits': 32, 'metro': metro, 'districts': sorted(districts, key=lambda p: p[2]), 'stops': stations,
         'parks': sorted(parks, key=lambda p: -p[3]), 'labels': labels, 'names': list(names),
     }, separators=(',', ':'), ensure_ascii=False).encode()
-    path = Path('src/data/moscow.bin')
+    path = Path(sys.argv[2])
     with gzip.open(path, 'wb', compresslevel=8) as output:
         output.write(pack('<I', len(info)))
         output.write(info)
@@ -295,7 +339,7 @@ if __name__ == '__main__':
         output.write(pack('<I', len(chunks)))
         sizes = Counter()
         for (layer, *_), (bounds, data) in sorted(chunks.items(), key=lambda item: item[0][0]):
-            output.write(pack('<BhhhhI', layer, *bounds, len(data)))
+            output.write(pack('<BiiiiI', layer, *bounds, len(data)))
             output.write(data)
             sizes[layer] += len(data)
     print('Layer sizes:', sizes)

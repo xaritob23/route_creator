@@ -13,8 +13,13 @@ export const CATEGORIES: Record<RouteCategory, { label: string; prefix: string; 
 
 export const ROUTE_COLORS = ['#208a58', '#e8414d', '#275eaf', '#e38026', '#8e4cac', '#14a1a2', '#91602f', '#b4c227']
 
-export function routeAppearance(route: Pick<RouteDraft, 'type' | 'category' | 'routeColor' | 'hideCategoryColor'>) {
+export function routeAppearance(route: Pick<RouteDraft, 'type' | 'category' | 'routeColor' | 'customColor' | 'hideCategoryColor'>) {
   const meta = TRANSPORT_META[route.type]
+  if (route.customColor && /^#[0-9a-f]{6}$/i.test(route.customColor)) {
+    const hex = route.customColor.slice(1)
+    const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    return { ...meta, color: route.customColor, textColor: (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.179 ? '#20242b' : 'white' }
+  }
   if (!route.category || route.hideCategoryColor) return meta
   const category = CATEGORIES[route.category]
   const color = category.color || route.routeColor || ROUTE_COLORS[0]

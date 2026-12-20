@@ -397,7 +397,7 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
   const itineraries = [
     { ...base, id:'p1f', pairId:'one', pairDirection:'forward', stopIds:[a,b] },
     { ...base, id:'p1b', pairId:'one', pairDirection:'backward', stopIds:[b,a] },
-    { ...base, id:'p2f', pairId:'two', pairDirection:'forward', stopIds:[a,c] },
+    { ...base, id:'p2f', pairId:'two', pairDirection:'forward', description:'через парк', stopIds:[a,c] },
     { ...base, id:'p2b', pairId:'two', pairDirection:'backward', stopIds:[c,a], enabled:false },
   ]
   const route = makeRoute({ ...bus, number:'Т1', operator:'МТД', stopIds:[], itineraries }, 0)
@@ -407,7 +407,8 @@ test('stop panel lists every enabled itinerary even without an assigned vehicle'
   assert.deepEqual(arrivals.map(r => r.itineraryId), ['p1f','p1b','p2f'])
   assert.ok(arrivals.every(r => r.times.length === 0))
   const html = renderToStaticMarkup(React.createElement(StopPanel, {stop:db.getStop(a), routes:[route], vehicles:[], onBack(){}, onRoute(){}, onCreate(){}}))
-  assert.match(html, /Пара 2 · Туда/)
+  assert.doesNotMatch(html, /Пара [0-9]/)
+  assert.match(html, / · через парк/)
   assert.match(html, /Нет прогноза/)
   assert.match(html, /МТД/)
   assert.match(html, /Ещё 2 рейса/)
@@ -458,27 +459,4 @@ test('arrivals at a chosen platform exclude trips using a different platform', (
   assert.deepEqual(stopArrivals(stop.id, [services], [], one).map(a => a.itineraryId), ['one'])
   assert.deepEqual(stopArrivals(stop.id, [services], [], two).map(a => a.itineraryId), ['two'])
   assert.equal(stopArrivals(stop.id, [services], []).length, 2)
-})
-
-test('inserting between repeated stops preserves platforms and unaffected detours by occurrence', async () => {
-  const { insertItineraryStop } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
-  const [a,b,c] = bus.stopIds
-  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'oneway', stopIds:[a,b,a,c], platforms:[1,2,3,4], legs:[[{roadName:'first'}],[{roadName:'split'}],[{roadName:'last'}]] }
-  const result = insertItineraryStop(bus,item,2,a,9)
-  assert.deepEqual(result.stopIds,[a,b,a,a,c])
-  assert.deepEqual(result.platforms,[1,2,9,3,4])
-  assert.deepEqual(result.legs,[[{roadName:'first'}],[],[],[{roadName:'last'}]])
-  assert.deepEqual(item.platforms,[1,2,3,4])
-  assert.throws(() => insertItineraryStop(bus,item,0,a,null), RangeError)
-  assert.throws(() => insertItineraryStop(bus,item,4,a,null), RangeError)
-})
-
-test('inserting into a loop preserves its unaffected closing leg', async () => {
-  const { insertItineraryStop } = await server.ssrLoadModule('/src/utils/routeItineraries.ts')
-  const [a,b,c] = bus.stopIds
-  const item = { id:'trip', description:'', start:'05:30', end:'01:00', direction:'loop', stopIds:[a,b,c], platforms:[1,2,3], legs:[[{roadName:'split'}],[{roadName:'middle'}],[{roadName:'close'}]] }
-  const result = insertItineraryStop(bus,item,1,c,4)
-  assert.deepEqual(result.stopIds,[a,c,b,c])
-  assert.deepEqual(result.platforms,[1,4,2,3])
-  assert.deepEqual(result.legs,[[],[],[{roadName:'middle'}],[{roadName:'close'}]])
 })

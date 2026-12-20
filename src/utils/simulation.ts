@@ -1,4 +1,4 @@
-import { info, getStop, stopMap } from '../data/cityMapData'
+import { info, getStop, stopMap, customStopGroup } from '../data/cityMapData'
 import type { Geometry, RouteData, TransitRoute, Trip, Vehicle, TransportType, ServiceSchedule, RouteItinerary } from '../types/transit'
 import { MAX_VEHICLES, TRANSPORT_META } from '../types/transit'
 import { computeGeometry, interpolate } from './routingEngine'
@@ -172,6 +172,7 @@ export function vehiclesAt(route: TransitRoute, now: number): Vehicle[] {
 
 export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehicle[], platform?: number) {
   const results: { route: TransitRoute; to: string; times: number[]; itineraryId?: string }[] = []
+  const stationIds = new Set(platform == null ? [id, ...customStopGroup(id).map(stop => stop.id)] : [id])
   for (const route of routes) {
     const fleet = vehicles.filter((v) => v.route === route)
     const trips = route.compiledItineraries
@@ -182,7 +183,7 @@ export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehic
       const times: number[] = []
       let servesStop = false
       for (let i = 0; i < geometry.stopIds.length; i++) {
-        if (geometry.stopIds[i] !== id || (platform != null && geometry.platforms[i] !== platform) || (i === geometry.stopIds.length - 1 && (definition?.direction ?? route.data.direction) === 'loop')) continue
+        if (!stationIds.has(geometry.stopIds[i]) || (platform != null && geometry.platforms[i] !== platform) || (i === geometry.stopIds.length - 1 && (definition?.direction ?? route.data.direction) === 'loop')) continue
         servesStop = true
         const targetTime = arrivals[i] + (trip === route.forward ? 0 : route.forward.duration)
         for (const v of fleet) {
@@ -199,7 +200,7 @@ export function stopArrivals(id: string, routes: TransitRoute[], vehicles: Vehic
       }
       if (servesStop) {
         const dest = getStop(geometry.stopIds[geometry.stopIds.length - 1])
-        const to = (definition?.direction ?? route.data.direction) === 'loop' ? 'Кольцевой маршрут' : dest.id === id ? 'Конечная остановка' : `До: ${dest.name}`
+        const to = (definition?.direction ?? route.data.direction) === 'loop' ? 'Кольцевой маршрут' : stationIds.has(dest.id) ? 'Конечная остановка' : `До: ${dest.name}`
         results.push({ route, to, times: times.sort((a, b) => a - b), itineraryId: definition?.id })
       }
     }

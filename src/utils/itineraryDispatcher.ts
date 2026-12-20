@@ -1,3 +1,4 @@
+import { customStopGroup } from '../data/cityMapData'
 import type { RouteItinerary, Trip } from '../types/transit'
 import { availabilityEnd, nextStart, tripAvailable } from './scheduledService'
 
@@ -7,6 +8,7 @@ type Run = { number: number; itinerary: Itinerary; departed: number; arrives: nu
 type Car = { number: number; location: string; ready: number; run?: Run; assignments: Map<string, Assignment> }
 
 // Compatibility adapters only: timetable helpers need start/end, not direction.
+const stationKey = (id: string) => customStopGroup(id).map(stop => stop.id).sort()[0] ?? id
 const asService = (d: RouteItinerary) => ({ ...d, direction: 'forward' as const })
 export class ItineraryDispatcher {
   private cars: Car[]
@@ -16,7 +18,7 @@ export class ItineraryDispatcher {
     const pairCounts = new Map<string, number>()
     for (const { definition } of itineraries) if (definition.pairId) pairCounts.set(definition.pairId, (pairCounts.get(definition.pairId) ?? 0) + 1)
     for (const [id, count] of pairCounts) if (count === 1) this.singlePairs.add(id)
-    const starts = [...new Set(itineraries.map(i => i.definition.stopIds[0]))]
+    const starts = [...new Set(itineraries.map(i => stationKey(i.definition.stopIds[0])))]
     const longest = Math.max(...itineraries.map(i => i.trip.duration)) * 1000
     this.cars = Array.from({ length: count }, (_, i) => ({ number: i + 1, location: starts[i % starts.length], ready: initialTime - (i / count) * longest, assignments: new Map() }))
   }
@@ -27,10 +29,10 @@ export class ItineraryDispatcher {
       while (car.ready <= time) {
         if (car.run) {
           const d = car.run.itinerary.definition
-          car.location = d.direction === 'loop' || (d.pairId && this.singlePairs.has(d.pairId)) ? d.stopIds[0] : d.stopIds[d.stopIds.length - 1]
+          car.location = stationKey(d.direction === 'loop' || (d.pairId && this.singlePairs.has(d.pairId)) ? d.stopIds[0] : d.stopIds[d.stopIds.length - 1])
           car.run = undefined
         }
-        const candidates = this.itineraries.filter(i => i.definition.stopIds[0] === car.location)
+        const candidates = this.itineraries.filter(i => stationKey(i.definition.stopIds[0]) === car.location)
         const available = candidates.filter(i => tripAvailable(asService(i.definition), car.ready))
         if (!available.length) { car.ready = nextStart(candidates.map(i => asService(i.definition)), car.ready); continue }
         const assigned = car.assignments.get(car.location)

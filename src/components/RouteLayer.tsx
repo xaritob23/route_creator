@@ -90,6 +90,6 @@ export const RouteLayer = memo(function RouteLayer({
         line(reverse && route === r && r.backward ? r.backward.geometry : r.forward.geometry, color, r === route)
 
       }
-  }, [view, routes, route, reverse, draft?.category, draft?.routeColor, draft?.hideCategoryColor, draft?.type, !!draft, geometry])
+  }, [view, routes, route, reverse, draft?.category, draft?.routeColor, draft?.customColor, draft?.hideCategoryColor, draft?.type, !!draft, geometry])
   return <canvas ref={canvas} className="static-routes" aria-hidden="true" />
 })

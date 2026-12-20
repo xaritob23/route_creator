@@ -17,3 +17,14 @@ test('a grouped stop still opens the platform chooser', () => {
   selectPlatformOrOpenPicker(undefined, node => calls.push(['add', node]), () => calls.push(['picker']))
   assert.deepEqual(calls, [['picker']])
 })
+
+test('a stop with one or no platform is added without opening a picker', () => {
+  for (const [options, expected] of [[[{ stopId: 'a', node: -1 }], -1], [[], null]]) {
+    const calls = []
+    selectPlatformOrOpenPicker(undefined, node => calls.push(['add', node]), () => calls.push(['picker']), options, 'a')
+    assert.deepEqual(calls, [['add', expected]])
+  }
+  const calls = []
+  selectPlatformOrOpenPicker(undefined, node => calls.push(['add', node]), () => calls.push(['picker']), [{stopId:'a', node: 1}, {stopId:'b', node: 2}], 'a')
+  assert.deepEqual(calls, [['picker']])
+})

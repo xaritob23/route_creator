@@ -1,4 +1,4 @@
-import { edges, getStop, nearbyEdges, nodes, outgoing, TRANSIT_STOPS } from '../data/cityMapData'
+import { customStopGroup, edges, getStop, nearbyEdges, nodes, outgoing, TRANSIT_STOPS } from '../data/cityMapData'
 import { CUSTOM_PLATFORM, isCustomStop, type Point, type TransitStop, type ViaPoint } from '../types/transit'
 
 export interface Platform extends Point {
@@ -41,25 +41,18 @@ function directionName(angle: number) {
 export function platformsAt(id: string): Platform[] {
   const origin = getStop(id)
   if (isCustomStop(origin)) {
-    const describe = (point: ViaPoint, node: number, label: string): Platform => {
-      const { coords, flags } = edges[point.edgeId]
-      const n = point.segment
-      const angle = Math.atan2(coords[n + 3] - coords[n + 1], coords[n + 2] - coords[n])
-      return {
-        x: point.x,
-        y: point.y,
-        node,
-        label,
-        angle,
-        stopId: id,
-        name: origin.name,
-        street: point.roadName,
-        direction: flags & 64 ? directionName(angle) : 'В обе стороны',
+    const group = customStopGroup(id)
+    const choices = group.length ? group : [origin]
+    return choices.flatMap(stop => {
+      const describe = (point: ViaPoint, node: number): Platform => {
+        const { coords, flags } = edges[point.edgeId]
+        const n = point.segment
+        const angle = Math.atan2(coords[n + 3] - coords[n + 1], coords[n + 2] - coords[n])
+        return { x: point.x, y: point.y, node, label: '', angle, stopId: stop.id,
+          name: stop.name, street: point.roadName, direction: flags & 64 ? directionName(angle) : 'В обе стороны' }
       }
-    }
-    const options = [describe(origin.attachment, CUSTOM_PLATFORM.primary, '1')]
-    if (origin.opposite) options.push(describe(origin.opposite, CUSTOM_PLATFORM.opposite, '2'))
-    return options
+      return [describe(stop.attachment, CUSTOM_PLATFORM.primary), ...(stop.opposite ? [describe(stop.opposite, CUSTOM_PLATFORM.opposite)] : [])]
+    }).map((p, i) => ({ ...p, label: String(i + 1) }))
   }
   if (cache.has(id)) return cache.get(id)!
   const nameKey = `${origin.hasTram}:${key(origin.name)}`
@@ -120,7 +113,7 @@ export function platformsAt(id: string): Platform[] {
 
 export function platformSummary(id: string, node?: number | null) {
   if (node == null) return 'Платформа: автовыбор'
-  const p = platformsAt(id).find((p) => p.node === node)
+  const p = platformsAt(id).find((p) => p.stopId === id && p.node === node)
   return p ? `Платформа ${p.label} · ${p.direction.toLowerCase()}` : 'Выбрать платформу'
 }
 

@@ -48,8 +48,9 @@ export function PlatformPicker({
         setBackward(null)
       }
     } else setBackward(preview.node)
-  }, [preview?.node])
+  }, [preview?.node, preview?.stopId])
   function choose(p?: Platform) {
+    if (!p && tab === 'forward') setStopId(request.stopId)
     if (p && tab === 'forward' && p.stopId !== stopId) {
       setStopId(p.stopId)
       setBackward(null)
@@ -58,7 +59,7 @@ export function PlatformPicker({
     else setBackward(p?.node ?? null)
     onPreview(p)
   }
-  const pick = options.find((p) => p.node === selected)
+  const pick = options.find((p) => p.stopId === stopId && p.node === selected)
   return (
     <>
       <div className="panel-head">
@@ -79,7 +80,7 @@ export function PlatformPicker({
               aria-selected={tab === 'forward'}
               onClick={() => {
                 setTab('forward')
-                onPreview(options.find((p) => p.node === forward))
+                onPreview(options.find((p) => p.stopId === stopId && p.node === forward))
               }}
             >
               Туда
@@ -89,7 +90,7 @@ export function PlatformPicker({
               aria-selected={tab === 'backward'}
               onClick={() => {
                 setTab('backward')
-                onPreview(options.find((p) => p.node === backward))
+                onPreview(options.find((p) => p.stopId === stopId && p.node === backward))
               }}
             >
               Обратно
@@ -105,8 +106,8 @@ export function PlatformPicker({
         </label>
         <p className="platform-count">{sameStop.length} вариантов с этим названием</p>
         {sameStop.map((p) => (
-          <label key={p.node} className={`platform-option ${selected === p.node ? 'active' : ''}`}>
-            <input type="radio" name="platform-choice" checked={selected === p.node} onChange={() => choose(p)} />
+          <label key={`${p.stopId}:${p.node}`} className={`platform-option ${selected === p.node && stopId === p.stopId ? 'active' : ''}`}>
+            <input type="radio" name="platform-choice" checked={selected === p.node && stopId === p.stopId} onChange={() => choose(p)} />
             <span className="platform-letter">{p.label}</span>
             <span className="min-w-0">
               <strong>{p.direction}</strong>

@@ -69,10 +69,6 @@ interface BuilderProps {
   returnGeometry?: Geometry
   previewReturn: boolean
   selectedItineraryId?: string
-  insertMode?: boolean
-  insertIndex?: number
-  onInsertModeChange?: (enabled: boolean) => void
-  onInsertIndexChange?: (index: number) => void
   onSelectItinerary?: (id: string) => void
   onItineraryFocus?: (index: number) => void
   onItineraryPlatforms?: (index: number) => void
@@ -105,10 +101,6 @@ export function RouteBuilderPanel({
   returnGeometry,
   previewReturn,
   selectedItineraryId,
-  insertMode,
-  insertIndex,
-  onInsertModeChange,
-  onInsertIndexChange,
   onSelectItinerary,
   onItineraryFocus,
   onItineraryPlatforms,
@@ -263,6 +255,7 @@ export function RouteBuilderPanel({
             Машин на линии (1–{MAX_VEHICLES})
             <VehicleCountInput count={vehicleCount} onChange={(count) => onUpdate({ vehicleCount: count })} />
           </label>
+          <div className="route-wide manual-color"><label>Свой цвет маршрута <input type="color" aria-label="Свой цвет маршрута" value={draft.customColor ?? routeAppearance(draft).color} onChange={e => onUpdate({ customColor: e.target.value }, true)} /></label>{draft.customColor && <button type="button" className="link-button" onClick={() => onUpdate({ customColor: undefined }, true)}>Вернуть стандартный цвет</button>}</div>
           <label className="route-wide category-color-toggle"><input type="checkbox" checked={!draft.hideCategoryColor} onChange={e => onUpdate({ hideCategoryColor: !e.target.checked })} /> Цвета «Магистрали»</label>
           <label className="route-wide">Предприятие<input maxLength={120} value={draft.operator ?? ''} placeholder="Например, автобусный парк" onChange={(e) => onUpdate({ operator: e.target.value })} /></label>
           <label className="route-wide">Описание маршрута<textarea maxLength={1000} value={draft.description ?? ''} placeholder="Дополнительная информация" onChange={(e) => onUpdate({ description: e.target.value })} /></label>
@@ -281,7 +274,7 @@ export function RouteBuilderPanel({
           </span>
           <ChevronDown size={17} className="generator-arrow" />
         </button>
-        <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} onCreateStop={onCreateStop} onPick={onPick} insertMode={insertMode} insertIndex={insertIndex} onInsertModeChange={onInsertModeChange} onInsertIndexChange={onInsertIndexChange} />
+        <IndependentTripEditor draft={draft} center={center} customStops={customStops} onUpdate={onUpdate} selectedId={selectedItineraryId} onSelect={onSelectItinerary} onFocus={onItineraryFocus} onPlatforms={onItineraryPlatforms} onCreateStop={onCreateStop} onPick={onPick} />
         {!draft.itineraries && <>
         <ScheduleEditor draft={draft} onUpdate={onUpdate} />
         {direction === 'bidirectional' && n >= 2 && (
